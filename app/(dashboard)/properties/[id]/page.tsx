@@ -14,6 +14,8 @@ import { RecoveryPanel } from "@/components/properties/ChargeBreakdown";
 import { OPEN_STATUSES, sortByUrgency } from "@/lib/work-orders";
 import { loadChecklistStats } from "@/lib/checklist-queries";
 import { ProgressBar, RunStatusBadge } from "@/components/checklists/bits";
+import HvacSection from "@/components/hvac/HvacSection";
+import { loadHvacRows } from "@/lib/hvac-queries";
 import PhotoSection from "@/components/photos/PhotoSection";
 import { OpenWorkOrdersTable } from "@/components/work-orders/OpenWorkOrdersTable";
 import { deleteLease, deleteProperty, deleteUnit } from "../actions";
@@ -29,6 +31,7 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
   });
   if (!property) notFound();
   const loc = await getPropertyLocation(id);
+  const hvacRows = await loadHvacRows({ organizationId: org.id, propertyId: id });
   const checklistStats = await loadChecklistStats(org.id, id);
   const openWorkOrders = sortByUrgency(
     await prisma.workOrder.findMany({
@@ -128,6 +131,8 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
           </table>
         )}
       </Card>
+
+      <HvacSection propertyId={id} rows={hvacRows} />
 
       <PhotoSection
         title="Photos"

@@ -25,6 +25,7 @@ export default async function EditWorkOrderPage({ params }: { params: Promise<{ 
         defaults={{
           propertyId: wo.propertyId,
           unitId: wo.unitId,
+          hvacUnitId: wo.hvacUnitId,
           title: wo.title,
           description: wo.description,
           category: wo.category,

@@ -82,8 +82,9 @@ export async function updateProperty(id: string, _prev: FormState, fd: FormData)
 
 export async function deleteProperty(id: string, _prev: FormState, _fd: FormData): Promise<FormState> {
   if (!(await ownedProperty(id))) return { error: "Property not found." };
-  const [assets, photos, workOrders, floorPlans, checklists] = await Promise.all([
+  const [assets, hvac, photos, workOrders, floorPlans, checklists] = await Promise.all([
     prisma.asset.count({ where: { propertyId: id } }),
+    prisma.hvacUnit.count({ where: { propertyId: id } }),
     prisma.photo.count({ where: { propertyId: id } }),
     prisma.workOrder.count({ where: { propertyId: id } }),
     prisma.floorPlan.count({ where: { propertyId: id } }),
@@ -91,6 +92,7 @@ export async function deleteProperty(id: string, _prev: FormState, _fd: FormData
   ]);
   const blockers = [
     assets && `${assets} asset(s)`,
+    hvac && `${hvac} HVAC unit(s)`,
     checklists && `${checklists} checklist(s)`,
     photos && `${photos} photo(s)`,
     workOrders && `${workOrders} work order(s)`,
@@ -132,13 +134,15 @@ export async function updateUnit(propertyId: string, unitId: string, _prev: Form
 
 export async function deleteUnit(propertyId: string, unitId: string, _prev: FormState, _fd: FormData): Promise<FormState> {
   if (!(await ownedUnit(propertyId, unitId))) return { error: "Unit not found." };
-  const [photos, workOrders, floorPlans, checklists] = await Promise.all([
+  const [hvac, photos, workOrders, floorPlans, checklists] = await Promise.all([
+    prisma.hvacUnit.count({ where: { unitId } }),
     prisma.photo.count({ where: { unitId } }),
     prisma.workOrder.count({ where: { unitId } }),
     prisma.floorPlan.count({ where: { unitId } }),
     prisma.checklist.count({ where: { unitId } }),
   ]);
   const blockers = [
+    hvac && `${hvac} HVAC unit(s) serving it`,
     checklists && `${checklists} checklist(s)`,
     photos && `${photos} photo(s)`,
     workOrders && `${workOrders} work order(s)`,

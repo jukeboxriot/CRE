@@ -7,7 +7,7 @@ import WorkOrderForm, { type WorkOrderDefaults } from "@/components/work-orders/
 import { PageHeader } from "@/components/ui";
 import { createWorkOrder } from "../actions";
 
-export default async function NewWorkOrderPage({ searchParams }: { searchParams: Promise<{ propertyId?: string; unitId?: string; checklistItemId?: string }> }) {
+export default async function NewWorkOrderPage({ searchParams }: { searchParams: Promise<{ propertyId?: string; unitId?: string; hvacUnitId?: string; checklistItemId?: string }> }) {
   const sp = await searchParams;
   const org = await getOrganization();
   const opts = await loadWorkOrderFormOptions(org.id);
@@ -47,6 +47,19 @@ export default async function NewWorkOrderPage({ searchParams }: { searchParams:
         <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900" data-testid="prefill-banner">
           Prefilled from a failed item in <Link href={cancelHref} className="font-medium underline">{item.checklist.name}</Link>. Its photos will be attached to the work order as &ldquo;before&rdquo; photos.
           {geo[0] && " The pin was taken from the photo's GPS location."}
+        </div>
+      );
+    }
+  }
+  // Prefill from an HVAC unit ("New work order" on its detail page): property, suite, category and the equipment itself.
+  if (!defaults.propertyId && sp.hvacUnitId) {
+    const h = await prisma.hvacUnit.findFirst({ where: { id: sp.hvacUnitId, organizationId: org.id }, select: { id: true, tag: true, propertyId: true, unitId: true, equipmentClass: true } });
+    if (h) {
+      defaults = { propertyId: h.propertyId, unitId: h.unitId, hvacUnitId: h.id, category: h.equipmentClass === "HOOD" ? "Kitchen Exhaust / Hood" : "HVAC" };
+      cancelHref = `/properties/${h.propertyId}/hvac/${h.id}`;
+      banner = (
+        <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900" data-testid="prefill-banner">
+          Work order for HVAC unit <Link href={cancelHref} className="font-medium underline">{h.tag}</Link>.
         </div>
       );
     }

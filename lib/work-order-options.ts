@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getPropertyLocations } from "@/lib/location";
+import { SUBTYPE_LABEL } from "@/lib/hvac";
 import type { PropertyOption } from "@/components/work-orders/LocationFields";
 
 /** Everything the work order form needs, org-scoped. */
@@ -8,7 +9,7 @@ export async function loadWorkOrderFormOptions(organizationId: string) {
     prisma.property.findMany({
       where: { organizationId },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, units: { orderBy: { unitNumber: "asc" }, select: { id: true, unitNumber: true, name: true } } },
+      select: { id: true, name: true, hvacUnits: { orderBy: [{ equipmentClass: "asc" }, { tag: "asc" }], where: { status: { not: "REMOVED" } }, select: { id: true, tag: true, subtype: true, unit: { select: { unitNumber: true } } } }, units: { orderBy: { unitNumber: "asc" }, select: { id: true, unitNumber: true, name: true } } },
     }),
     getPropertyLocations(organizationId),
     prisma.vendor.findMany({ where: { organizationId }, orderBy: { name: "asc" }, select: { id: true, name: true, specialties: true } }),
@@ -20,6 +21,7 @@ export async function loadWorkOrderFormOptions(organizationId: string) {
     lat: locations.get(p.id)?.lat ?? null,
     lng: locations.get(p.id)?.lng ?? null,
     units: p.units.map((u) => ({ id: u.id, label: `Suite ${u.unitNumber}${u.name ? ` · ${u.name}` : ""}` })),
+    hvac: p.hvacUnits.map((h) => ({ id: h.id, label: `${h.tag} · ${SUBTYPE_LABEL[h.subtype]} · ${h.unit ? `Suite ${h.unit.unitNumber}` : "Common area"}` })),
   }));
   return {
     properties,

@@ -12,6 +12,8 @@ export type PropertyOption = {
   lat: number | null;
   lng: number | null;
   units: { id: string; label: string }[];
+  /** Equipment at the property that a work order can be about. */
+  hvac: { id: string; label: string }[];
 };
 
 type Ctx = {
@@ -20,6 +22,8 @@ type Ctx = {
   setPropertyId: (v: string) => void;
   unitId: string;
   setUnitId: (v: string) => void;
+  hvacUnitId: string;
+  setHvacUnitId: (v: string) => void;
   lat: string;
   lng: string;
   setPin: (lat: string, lng: string) => void;
@@ -35,13 +39,13 @@ const useLoc = () => {
 const inputCls =
   "w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500";
 
-export type LocationDefaults = { propertyId?: string; unitId?: string | null; lat?: number | null; lng?: number | null };
+export type LocationDefaults = { propertyId?: string; unitId?: string | null; hvacUnitId?: string | null; lat?: number | null; lng?: number | null };
 
 /** Holds property / unit / pin state so the selects, the map and the lat/lng inputs stay in sync. */
 export function WorkOrderLocationProvider(props: { properties: PropertyOption[]; defaults: LocationDefaults; children: ReactNode }) {
   const echo = useFormValues();
   // After a validation error React resets the form; remount with what the user had typed.
-  const key = echo ? `e:${echo.propertyId}|${echo.unitId}|${echo.lat}|${echo.lng}` : "init";
+  const key = echo ? `e:${echo.propertyId}|${echo.unitId}|${echo.hvacUnitId}|${echo.lat}|${echo.lng}` : "init";
   return <Inner key={key} {...props} echo={echo} />;
 }
 
@@ -58,23 +62,26 @@ function Inner({
 }) {
   const [propertyId, setPropertyIdState] = useState(echo ? echo.propertyId ?? "" : defaults.propertyId ?? "");
   const [unitId, setUnitId] = useState(echo ? echo.unitId ?? "" : defaults.unitId ?? "");
+  const [hvacUnitId, setHvacUnitId] = useState(echo ? echo.hvacUnitId ?? "" : defaults.hvacUnitId ?? "");
   const [lat, setLat] = useState(echo ? echo.lat ?? "" : defaults.lat != null ? String(defaults.lat) : "");
   const [lng, setLng] = useState(echo ? echo.lng ?? "" : defaults.lng != null ? String(defaults.lng) : "");
   const setPropertyId = (v: string) => {
     setPropertyIdState(v);
     setUnitId("");
+    setHvacUnitId(""); // equipment belongs to one property
   };
   const setPin = (a: string, b: string) => {
     setLat(a);
     setLng(b);
   };
   return (
-    <LocCtx.Provider value={{ properties, propertyId, setPropertyId, unitId, setUnitId, lat, lng, setPin }}>{children}</LocCtx.Provider>
+    <LocCtx.Provider value={{ properties, propertyId, setPropertyId, unitId, setUnitId, hvacUnitId, setHvacUnitId, lat, lng, setPin }}>{children}</LocCtx.Provider>
   );
 }
 
 export function PropertyUnitFields() {
-  const { properties, propertyId, setPropertyId, unitId, setUnitId } = useLoc();
+  const { properties, propertyId, setPropertyId, unitId, setUnitId, hvacUnitId, setHvacUnitId } = useLoc();
+  const hErr = useFormField("hvacUnitId").error;
   const pErr = useFormField("propertyId").error;
   const uErr = useFormField("unitId").error;
   const property = properties.find((p) => p.id === propertyId);
@@ -99,6 +106,16 @@ export function PropertyUnitFields() {
           ))}
         </select>
         {uErr && <p className="mt-1 text-xs text-red-600">{uErr}</p>}
+      </div>
+      <div className="md:col-span-2">
+        <label htmlFor="hvacUnitId" className="mb-1 block text-sm font-medium text-gray-700">HVAC equipment <span className="font-normal text-gray-400">(optional)</span></label>
+        <select id="hvacUnitId" name="hvacUnitId" value={hvacUnitId} onChange={(e) => setHvacUnitId(e.target.value)} className={cn(inputCls, hErr && "border-red-400")} disabled={!property || property.hvac.length === 0}>
+          <option value="">{!property ? "Select a property first" : property.hvac.length ? "Not about a specific unit" : "No HVAC equipment recorded at this property"}</option>
+          {property?.hvac.map((h) => (
+            <option key={h.id} value={h.id}>{h.label}</option>
+          ))}
+        </select>
+        {hErr && <p className="mt-1 text-xs text-red-600">{hErr}</p>}
       </div>
     </div>
   );

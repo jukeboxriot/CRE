@@ -8,6 +8,7 @@ import { WO_PRIORITIES } from "@/lib/validation";
 export type WorkOrderDefaults = {
   propertyId?: string;
   unitId?: string | null;
+  hvacUnitId?: string | null;
   title?: string;
   description?: string | null;
   category?: string | null;
@@ -50,7 +51,7 @@ export default function WorkOrderForm({
     <Form action={action} className="max-w-4xl">
       {banner}
       {hidden && Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
-      <WorkOrderLocationProvider properties={properties} defaults={{ propertyId: defaults.propertyId, unitId: defaults.unitId, lat: defaults.lat, lng: defaults.lng }}>
+      <WorkOrderLocationProvider properties={properties} defaults={{ propertyId: defaults.propertyId, unitId: defaults.unitId, hvacUnitId: defaults.hvacUnitId, lat: defaults.lat, lng: defaults.lng }}>
         <PropertyUnitFields />
 
         <Field label="Title" name="title" required defaultValue={defaults.title} placeholder="Rooftop HVAC unit not cooling" />

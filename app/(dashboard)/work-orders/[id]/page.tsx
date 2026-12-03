@@ -56,6 +56,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
     include: {
       property: { select: { id: true, name: true, address: true, city: true, state: true } },
       unit: { select: { unitNumber: true, name: true } },
+      hvacUnit: { select: { id: true, tag: true, subtype: true } },
       vendor: { select: { id: true, name: true, phone: true, email: true } },
       assignedTo: { select: { name: true, email: true } },
       createdBy: { select: { name: true, email: true } },
@@ -105,6 +106,9 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
               <Link href={`/properties/${wo.property.id}`} className={linkCls}>{wo.property.name}</Link>
               {wo.unit && <span className="text-gray-500"> · Suite {wo.unit.unitNumber}{wo.unit.name ? ` (${wo.unit.name})` : ""}</span>}
             </span>
+            {wo.hvacUnit && (
+              <Link href={`/properties/${wo.property.id}/hvac/${wo.hvacUnit.id}`} className={linkCls} data-testid="wo-hvac-link">HVAC unit {wo.hvacUnit.tag}</Link>
+            )}
           </span>
         }
         actions={

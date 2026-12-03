@@ -42,6 +42,9 @@ async function checkRefs(d: z.infer<typeof workOrderSchema>, values: Record<stri
     const unit = await prisma.unit.findFirst({ where: { id: d.unitId, propertyId: property.id }, select: { id: true } });
     if (!unit) fieldErrors.unitId = ["That unit isn't part of the selected property"];
   }
+  if (property && d.hvacUnitId && !(await prisma.hvacUnit.findFirst({ where: { id: d.hvacUnitId, propertyId: property.id, organizationId: org.id }, select: { id: true } }))) {
+    fieldErrors.hvacUnitId = ["That equipment isn't part of the selected property"];
+  }
   if (d.vendorId && !(await prisma.vendor.findFirst({ where: { id: d.vendorId, organizationId: org.id }, select: { id: true } }))) {
     fieldErrors.vendorId = ["Vendor not found"];
   }
@@ -106,6 +109,7 @@ export async function updateWorkOrder(id: string, _prev: FormState, fd: FormData
     data: {
       propertyId: d.propertyId,
       unitId: d.unitId ?? null,
+      hvacUnitId: d.hvacUnitId ?? null,
       title: d.title,
       description: d.description ?? null,
       category: d.category ?? null,

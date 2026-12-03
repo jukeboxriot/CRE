@@ -10,6 +10,7 @@ const nav = [
   { href: "/vendors", label: "Vendors" },
   { href: "/floor-plans", label: "Floor Plans" },
   { href: "/checklists", label: "Checklists" },
+  { href: "/hvac", label: "HVAC" },
 ];
 
 export default function DashboardLayout({
