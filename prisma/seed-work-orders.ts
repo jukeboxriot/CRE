@@ -11,7 +11,7 @@ const vendors = [
   { name: "Capital City Mechanical", contactName: "Dana Ortiz", email: "dispatch@capitalcitymech.example", phone: "(512) 555-0142", specialties: ["HVAC", "Refrigeration"], rating: 4.6, coi: 200 },
   { name: "Hill Country Plumbing & Drain", contactName: "Marcus Bell", email: "service@hillcountryplumbing.example", phone: "(512) 555-0177", specialties: ["Plumbing", "Grease Trap"], rating: 4.4, coi: 120 },
   { name: "Brightline Electric", contactName: "Priya Nair", email: "jobs@brightlineelectric.example", phone: "(210) 555-0108", specialties: ["Electrical", "Lighting"], rating: 4.8, coi: 300 },
-  { name: "Flame Guard Hood & Duct", contactName: "Tom Reyes", email: "office@flameguardhood.example", phone: "(210) 555-0163", specialties: ["Kitchen Exhaust/Hood", "Fire Suppression"], rating: 4.5, coi: 25 },
+  { name: "Flame Guard Hood & Duct", contactName: "Tom Reyes", email: "office@flameguardhood.example", phone: "(210) 555-0163", specialties: ["Kitchen Exhaust / Hood", "Fire Suppression"], rating: 4.5, coi: 25 },
   { name: "Summit Roofing Co.", contactName: "Alicia Park", email: "estimates@summitroofing.example", phone: "(480) 555-0194", specialties: ["Roofing"], rating: 4.2, coi: -15 }, // COI expired
   { name: "GreenEdge Landscape", contactName: "Luis Moreno", email: "crew@greenedge.example", phone: "(843) 555-0121", specialties: ["Landscaping", "Irrigation"], rating: 4.0, coi: 180 },
 ];
@@ -45,7 +45,7 @@ const workOrders: Wo[] = [
     notes: [{ text: "Tech on site: condenser coil fouled, compressor contactor pitted. Waiting on part, ETA 2 days.", daysAgo: 2 }] },
   { property: "Lakeline Plaza", title: "Parking lot light pole #7 out", description: "Pole on the east drive aisle has been dark for two weeks. Possible failed driver or photocell.", category: "Electrical", priority: "MEDIUM", status: "OPEN", vendor: "Brightline Electric", nte: 650, due: 6, created: 5, dLat: -0.00012, dLng: 0.00046, where: "East drive aisle, pole 7",
     bids: [{ vendor: "Brightline Electric", status: "requested", daysAgo: 4 }] },
-  { property: "Lakeline Plaza", unit: "120", title: "Taqueria hood and grease duct cleaning", description: "Quarterly exhaust cleaning is due per fire marshal tag. Include rooftop fan service and photo report.", category: "Kitchen Exhaust/Hood", priority: "HIGH", status: "BID_REQUESTED", nte: 2000, due: 9, created: 6,
+  { property: "Lakeline Plaza", unit: "120", title: "Taqueria hood and grease duct cleaning", description: "Quarterly exhaust cleaning is due per fire marshal tag. Include rooftop fan service and photo report.", category: "Kitchen Exhaust / Hood", priority: "HIGH", status: "BID_REQUESTED", nte: 2000, due: 9, created: 6,
     history: [{ to: "BID_REQUESTED", daysAgo: 5 }], dLat: 0.00006, dLng: -0.00024, where: "Rear of Suite 120, roof fan",
     bids: [{ vendor: "Flame Guard Hood & Duct", amount: 1850, status: "submitted", notes: "Includes fan hinge kit and post-clean photos", daysAgo: 3 }] },
   { property: "Lakeline Plaza", title: "Irrigation zone 4 broken — dead turf at entrance", description: "Broken head and a leaking lateral at the monument sign.", category: "Landscaping", priority: "LOW", status: "OPEN", vendor: "GreenEdge Landscape", nte: 900, due: 21, created: 3, dLat: -0.00035, dLng: -0.00005, where: "Entrance monument sign planter" },
@@ -57,13 +57,13 @@ const workOrders: Wo[] = [
     notes: [{ text: "Motor on order, vendor scheduled for tomorrow morning.", daysAgo: 1 }] },
   { property: "Riverwalk Dining Pavilion", unit: "B", title: "Floor drain backing up in kitchen", description: "Grease trap overflowing into the kitchen floor drain at close of service. Needs pump-out and line jetting.", category: "Plumbing", priority: "HIGH", status: "IN_PROGRESS", vendor: "Hill Country Plumbing & Drain", nte: 1800, due: 1, scheduled: 0, created: 3,
     history: [{ to: "PENDING_VENDOR", daysAgo: 2 }, { to: "IN_PROGRESS", daysAgo: 0 }], dLat: 0.00012, dLng: 0.00034, where: "Steakhouse kitchen, grease trap in rear service yard" },
-  { property: "Riverwalk Dining Pavilion", unit: "A", title: "Ansul system semi-annual inspection and hood tag", description: "Fire suppression semi-annual inspection and hood filter replacement.", category: "Kitchen Exhaust/Hood", priority: "MEDIUM", status: "OPEN", vendor: "Flame Guard Hood & Duct", nte: 700, due: 14, created: 4, dLat: -0.00005, dLng: 0.00004, where: "Hood over main cook line" },
+  { property: "Riverwalk Dining Pavilion", unit: "A", title: "Ansul system semi-annual inspection and hood tag", description: "Fire suppression semi-annual inspection and hood filter replacement.", category: "Kitchen Exhaust / Hood", priority: "MEDIUM", status: "OPEN", vendor: "Flame Guard Hood & Duct", nte: 700, due: 14, created: 4, dLat: -0.00005, dLng: 0.00004, where: "Hood over main cook line" },
   { property: "Riverwalk Dining Pavilion", title: "Patio string lights and receptacle repair", description: "GFCI trip on patio receptacles; three strands dark.", category: "Electrical", priority: "LOW", status: "COMPLETED", vendor: "Brightline Electric", nte: 900, due: -8, scheduled: -6, created: 16,
     history: [{ to: "PENDING_VENDOR", daysAgo: 14 }, { to: "IN_PROGRESS", daysAgo: 6 }, { to: "COMPLETED", daysAgo: 5 }], dLat: 0.00031, dLng: -0.00022, where: "River-facing patio",
     notes: [{ text: "Replaced two GFCI receptacles and a water-damaged junction box. Invoice $780.", daysAgo: 5 }] },
 
   // ---- Mesa Crossing
-  { property: "Mesa Crossing", title: "Pothole at main entrance drive aisle", description: "Large pothole at the Main St entrance turn lane; two tenant complaints and a customer tire claim.", category: "Paving / Site", priority: "MEDIUM", status: "OPEN", due: -10, created: 20, dLat: 0.00048, dLng: -0.00021, where: "Main entrance turn lane, 20 ft in from curb cut",
+  { property: "Mesa Crossing", title: "Pothole at main entrance drive aisle", description: "Large pothole at the Main St entrance turn lane; two tenant complaints and a customer tire claim.", category: "Paving / Parking Lot", priority: "MEDIUM", status: "OPEN", due: -10, created: 20, dLat: 0.00048, dLng: -0.00021, where: "Main entrance turn lane, 20 ft in from curb cut",
     notes: [{ text: "Collecting paving patch quotes. No paving vendor on file yet.", daysAgo: 12 }] },
   { property: "Mesa Crossing", unit: "3", title: "Roof leak over dental suite", description: "Stained ceiling tile and active drip in operatory 2 during the last storm.", category: "Roofing", priority: "HIGH", status: "BID_REQUESTED", nte: 7000, due: 5, created: 8,
     history: [{ to: "BID_REQUESTED", daysAgo: 6 }], dLat: -0.00024, dLng: 0.00031, where: "Roof above Suite 3, near parapet drain",
@@ -75,7 +75,7 @@ const workOrders: Wo[] = [
 
   // ---- Harbor Street Corner
   { property: "Harbor Street Corner", title: "Sidewalk planters overgrown and dead", description: "Street-facing planters need replanting and seasonal cleanup before the city walkthrough.", category: "Landscaping", priority: "LOW", status: "OPEN", vendor: "GreenEdge Landscape", nte: 450, due: -6, created: 18, dLat: 0.00007, dLng: 0.00019, where: "Harbor St sidewalk, three planters" },
-  { property: "Harbor Street Corner", unit: "101", title: "Exhaust fan belt squealing at oyster bar", description: "Upblast fan belt squeal reported by neighbours; fan vibration noticeable on the roof.", category: "Kitchen Exhaust/Hood", priority: "HIGH", status: "OPEN", vendor: "Flame Guard Hood & Duct", nte: 800, due: 3, created: 2, dLat: -0.00011, dLng: -0.00016, where: "Roof exhaust fan, rear of building",
+  { property: "Harbor Street Corner", unit: "101", title: "Exhaust fan belt squealing at oyster bar", description: "Upblast fan belt squeal reported by neighbours; fan vibration noticeable on the roof.", category: "Kitchen Exhaust / Hood", priority: "HIGH", status: "OPEN", vendor: "Flame Guard Hood & Duct", nte: 800, due: 3, created: 2, dLat: -0.00011, dLng: -0.00016, where: "Roof exhaust fan, rear of building",
     bids: [{ vendor: "Flame Guard Hood & Duct", status: "requested", daysAgo: 1 }] },
   { property: "Harbor Street Corner", title: "Blade sign flickering — electrical", description: "Replaced by tenant's sign vendor; no longer needed.", category: "Electrical", priority: "LOW", status: "CANCELLED", vendor: "Brightline Electric", nte: 500, due: -12, created: 25,
     history: [{ to: "CANCELLED", daysAgo: 20 }], dLat: 0.00016, dLng: 0.00005, where: "Blade sign above Suite 102 entry" },
