@@ -67,6 +67,10 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
     prisma.vendor.findMany({ where: { organizationId: org.id }, orderBy: { name: "asc" }, select: { id: true, name: true, specialties: true } }),
   ]);
 
+  const [linkedRuns, sourceItems] = await Promise.all([
+    prisma.checklist.findMany({ where: { workOrderId: id }, orderBy: { createdAt: "desc" }, select: { id: true, name: true, completedAt: true } }),
+    prisma.checklistItem.findMany({ where: { workOrderId: id }, select: { description: true, checklist: { select: { id: true, name: true } } } }),
+  ]);
   const overdue = isOverdue(wo);
   const open = isOpenStatus(wo.status);
   const enteredAt = new Map<WoStatus, Date>();
@@ -93,6 +97,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
         }
         actions={
           <>
+            <Link href={`/checklists/new?propertyId=${wo.property.id}&workOrderId=${id}`} className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Run checklist</Link>
             <Link href={`/work-orders/${id}/edit`} className={btnPrimary}>Edit</Link>
             <DeleteButton action={deleteWorkOrder.bind(null, id)} confirmMessage={`Delete work order "${wo.title}", its bids and activity?`} label="Delete" />
           </>
@@ -189,6 +194,20 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
           )}
         </Card>
       </div>
+
+      {(linkedRuns.length > 0 || sourceItems.length > 0) && (
+        <Card className="mt-6" >
+          <h2 className="mb-2 text-lg font-semibold">Checklists</h2>
+          <ul className="space-y-1 text-sm" data-testid="wo-checklists">
+            {sourceItems.map((s, k) => (
+              <li key={`s${k}`}>Raised from <Link href={`/checklists/${s.checklist.id}`} className={linkCls}>{s.checklist.name}</Link> — {s.description}</li>
+            ))}
+            {linkedRuns.map((r) => (
+              <li key={r.id}><Link href={`/checklists/${r.id}`} className={linkCls}>{r.name}</Link> <span className="text-gray-500">({r.completedAt ? "completed" : "in progress"})</span></li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <PhotoSection
         title="Photos"
