@@ -1,20 +1,20 @@
 import { z } from "zod";
 import { parseCriticalDates } from "@/lib/critical-dates";
 
-const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+export const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 
-const reqStr = (label: string, max = 200) =>
+export const reqStr = (label: string, max = 200) =>
   z.string({ required_error: `${label} is required` }).trim().min(1, `${label} is required`).max(max);
 
-const optStr = (max = 2000) => z.preprocess(blank, z.string().trim().max(max).optional());
+export const optStr = (max = 2000) => z.preprocess(blank, z.string().trim().max(max).optional());
 
-const optNum = (min = 0, max = 1e9) =>
+export const optNum = (min = 0, max = 1e9) =>
   z.preprocess(blank, z.coerce.number({ invalid_type_error: "Enter a number" }).min(min).max(max).optional());
 
-const reqNum = (min = 0, max = 1e9) =>
+export const reqNum = (min = 0, max = 1e9) =>
   z.preprocess(blank, z.coerce.number({ invalid_type_error: "Enter a number" }).min(min).max(max));
 
-const isoDate = z
+export const isoDate = z
   .string({ required_error: "Required" })
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
   .refine((s) => new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s, "Invalid date")
@@ -109,3 +109,61 @@ export const leaseSchema = z
 export type PropertyInput = z.infer<typeof propertySchema>;
 export type UnitInput = z.infer<typeof unitSchema>;
 export type LeaseInput = z.infer<typeof leaseSchema>;
+
+// ------------------------------------------------------------ work orders & vendors
+export const WO_STATUSES = ["DRAFT", "OPEN", "BID_REQUESTED", "PENDING_VENDOR", "IN_PROGRESS", "COMPLETED", "CANCELLED"] as const;
+export const WO_PRIORITIES = ["LOW", "MEDIUM", "HIGH", "EMERGENCY"] as const;
+
+export const workOrderSchema = z
+  .object({
+    propertyId: reqStr("Property"),
+    unitId: optStr(100),
+    title: reqStr("Title"),
+    description: optStr(5000),
+    category: optStr(100),
+    status: z.preprocess(blank, z.enum(WO_STATUSES).default("OPEN")),
+    priority: z.preprocess(blank, z.enum(WO_PRIORITIES).default("MEDIUM")),
+    vendorId: optStr(100),
+    assignedToId: optStr(100),
+    nteAmount: optNum(0),
+    dueDate: z.preprocess(blank, isoDate.optional()),
+    scheduledDate: z.preprocess(blank, isoDate.optional()),
+    vendorResponseDeadline: z.preprocess(blank, isoDate.optional()),
+    locationDescription: optStr(300),
+    lat: optNum(-90, 90),
+    lng: optNum(-180, 180),
+  })
+  .superRefine((v, ctx) => {
+    if ((v.lat === undefined) !== (v.lng === undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        path: [v.lat === undefined ? "lat" : "lng"],
+        message: "Enter both latitude and longitude, or neither",
+      });
+    }
+  });
+
+export const bidSchema = z.object({
+  vendorId: reqStr("Vendor", 100),
+  amount: optNum(0),
+  notes: optStr(2000),
+});
+
+export const noteSchema = z.object({ message: reqStr("Note", 2000) });
+
+export const vendorSchema = z.object({
+  name: reqStr("Name"),
+  trades: z.preprocess(
+    (v) =>
+      typeof v === "string"
+        ? v.split(",").map((t) => t.trim()).filter(Boolean)
+        : [],
+    z.array(z.string().max(60)).max(20),
+  ),
+  contactName: optStr(200),
+  email: z.preprocess(blank, z.string().trim().email("Enter a valid email").max(200).optional()),
+  phone: optStr(50),
+  coiExpiry: z.preprocess(blank, isoDate.optional()),
+});
+
+export type WorkOrderInput = z.infer<typeof workOrderSchema>;

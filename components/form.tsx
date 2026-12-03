@@ -219,3 +219,52 @@ export function DeleteButton({ action, confirmMessage, label = "Delete" }: { act
     </form>
   );
 }
+
+const actionTones = {
+  neutral: "border border-gray-300 bg-white text-gray-700 hover:bg-gray-50",
+  primary: "bg-gray-900 text-white hover:bg-gray-800",
+  danger: "border border-red-200 bg-white text-red-700 hover:bg-red-50",
+  success: "bg-green-600 text-white hover:bg-green-700",
+} as const;
+
+function ActionSubmit({ label, tone, small }: { label: string; tone: keyof typeof actionTones; small?: boolean }) {
+  const { pending } = useFormStatus();
+  return (
+    <button
+      type="submit"
+      disabled={pending}
+      className={cn("rounded-md font-medium disabled:opacity-60", small ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-sm", actionTones[tone])}
+    >
+      {pending ? "…" : label}
+    </button>
+  );
+}
+
+/** One-click server action button (status change, accept bid…); shows the server's error inline. */
+export function ActionButton({
+  action,
+  label,
+  tone = "neutral",
+  confirmMessage,
+  small,
+}: {
+  action: FormAction;
+  label: string;
+  tone?: keyof typeof actionTones;
+  confirmMessage?: string;
+  small?: boolean;
+}) {
+  const [state, formAction] = useActionState(action, undefined);
+  return (
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        if (confirmMessage && !window.confirm(confirmMessage)) e.preventDefault();
+      }}
+      className="inline-flex flex-col items-start"
+    >
+      <ActionSubmit label={label} tone={tone} small={small} />
+      {state?.error && <span className="mt-1 max-w-xs text-xs text-red-600">{state.error}</span>}
+    </form>
+  );
+}
