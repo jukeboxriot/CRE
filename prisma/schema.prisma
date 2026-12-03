@@ -102,6 +102,7 @@ model Organization {
   workOrders         WorkOrder[]
   floorPlans         FloorPlan[]
   photos             Photo[]
+  hvacUnits          HvacUnit[]
   checklists         Checklist[]
   checklistTemplates ChecklistTemplate[]
 }
@@ -148,6 +149,7 @@ model Property {
   organization Organization @relation(fields: [organizationId], references: [id])
   units        Unit[]
   assets       Asset[]
+  hvacUnits    HvacUnit[]
   photos       Photo[]
   checklists   Checklist[]
   workOrders   WorkOrder[]
@@ -168,6 +170,7 @@ model Unit {
   leases     Lease[]
   floorPlans FloorPlan[]
   photos     Photo[]
+  hvacUnits  HvacUnit[]
   checklists Checklist[]
   workOrders WorkOrder[]
 }
@@ -252,6 +255,7 @@ model Photo {
   assetId         String?
   workOrderId     String? // OWNER only: set when the photo was uploaded directly to this work order. Photos picked from elsewhere are linked via WorkOrderPhoto.
   checklistItemId String?
+  hvacUnitId      String? // OWNER only: uploaded directly to this HVAC unit. Existing photos are shown on a unit via HvacUnitPhoto links.
 
   organization   Organization     @relation(fields: [organizationId], references: [id])
   uploadedBy     User?            @relation(fields: [uploadedById], references: [id])
@@ -261,11 +265,14 @@ model Photo {
   workOrder      WorkOrder?       @relation(fields: [workOrderId], references: [id])
   checklistItem  ChecklistItem?   @relation(fields: [checklistItemId], references: [id])
   workOrderLinks WorkOrderPhoto[]
+  hvacUnit       HvacUnit?        @relation("HvacUnitOwnedPhotos", fields: [hvacUnitId], references: [id])
+  hvacLinks      HvacUnitPhoto[]
 
   @@index([organizationId, takenAt])
   @@index([propertyId])
   @@index([workOrderId])
   @@index([checklistItemId])
+  @@index([hvacUnitId])
 }
 
 // ==================== WORK ORDERS ====================
@@ -288,12 +295,14 @@ model WorkOrder {
   createdById            String
   assignedToId           String?
   vendorId               String?
+  hvacUnitId             String? // optional: the equipment this work order is about
   createdAt              DateTime                              @default(now())
   updatedAt              DateTime                              @updatedAt
 
   organization   Organization     @relation(fields: [organizationId], references: [id])
   property       Property         @relation(fields: [propertyId], references: [id])
   unit           Unit?            @relation(fields: [unitId], references: [id])
+  hvacUnit       HvacUnit?        @relation(fields: [hvacUnitId], references: [id], onDelete: SetNull)
   createdBy      User             @relation("WorkOrderCreator", fields: [createdById], references: [id])
   assignedTo     User?            @relation("WorkOrderAssignee", fields: [assignedToId], references: [id])
   vendor         Vendor?          @relation(fields: [vendorId], references: [id])
@@ -508,5 +517,81 @@ model WorkOrderPhoto {
   photo     Photo     @relation(fields: [photoId], references: [id], onDelete: Cascade)
 
   @@unique([workOrderId, photoId])
+  @@index([photoId])
+}
+
+// ------------------------------------------------------------------ HVAC inventory
+enum HvacClass {
+  AC // air conditioning / heating
+  HOOD // kitchen hood ventilation
+}
+
+/// AC: RTU | SPLIT_SYSTEM | MINI_SPLIT.  HOOD: EXHAUST | MAKE_UP_AIR.
+/// The pairing is enforced by zod and by the HvacUnit_class_subtype_check constraint (see the migration).
+enum HvacSubtype {
+  RTU
+  SPLIT_SYSTEM
+  MINI_SPLIT
+  EXHAUST
+  MAKE_UP_AIR
+}
+
+enum HvacStatus {
+  ACTIVE
+  NEEDS_REPAIR
+  OUT_OF_SERVICE
+  REMOVED
+}
+
+/// One piece of HVAC / hood ventilation equipment at a property, optionally serving a specific suite (tenant).
+model HvacUnit {
+  id              String      @id @default(uuid())
+  organizationId  String
+  propertyId      String
+  unitId          String? // the suite it serves; null = common area / landlord equipment
+  tag             String // label on the unit / drawings, e.g. "RTU-2"; unique per property
+  equipmentClass  HvacClass
+  subtype         HvacSubtype
+  manufacturer    String?
+  model           String?
+  serialNumber    String?
+  tonnage         Decimal? // AC only
+  cfm             Int? // hood ventilation only (airflow)
+  heatType        String? // e.g. "Gas heat", "Heat pump", "Direct-fired gas"
+  refrigerant     String? // AC only, e.g. "R-410A"
+  installDate     DateTime?
+  warrantyExpiry  DateTime?
+  location        String? // "Roof, NW corner", "Mechanical room", ...
+  status          HvacStatus  @default(ACTIVE)
+  lastServiceDate DateTime?
+  notes           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id])
+  property     Property        @relation(fields: [propertyId], references: [id])
+  unit         Unit?           @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  photos       Photo[]         @relation("HvacUnitOwnedPhotos") // uploaded directly to this unit (owned by it)
+  photoLinks   HvacUnitPhoto[] // existing property / suite photos shown on this unit without being copied
+  workOrders   WorkOrder[]
+
+  @@unique([propertyId, tag])
+  @@index([propertyId, equipmentClass])
+  @@index([unitId])
+}
+
+/// An existing photo (owned by a property, suite or checklist item) shown on an HVAC unit by reference.
+/// Deleting the unit only deletes this row; the photo and its files stay with their owner.
+model HvacUnitPhoto {
+  id         String   @id @default(uuid())
+  hvacUnitId String
+  photoId    String
+  caption    String? // overrides the photo's own caption on this unit
+  createdAt  DateTime @default(now())
+
+  hvacUnit HvacUnit @relation(fields: [hvacUnitId], references: [id], onDelete: Cascade)
+  photo    Photo    @relation(fields: [photoId], references: [id], onDelete: Cascade)
+
+  @@unique([hvacUnitId, photoId])
   @@index([photoId])
 }
