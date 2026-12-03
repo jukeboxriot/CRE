@@ -250,16 +250,17 @@ model Photo {
   propertyId      String?
   unitId          String?
   assetId         String?
-  workOrderId     String?
+  workOrderId     String? // OWNER only: set when the photo was uploaded directly to this work order. Photos picked from elsewhere are linked via WorkOrderPhoto.
   checklistItemId String?
 
-  organization  Organization   @relation(fields: [organizationId], references: [id])
-  uploadedBy    User?          @relation(fields: [uploadedById], references: [id])
-  property      Property?      @relation(fields: [propertyId], references: [id])
-  unit          Unit?          @relation(fields: [unitId], references: [id])
-  asset         Asset?         @relation(fields: [assetId], references: [id])
-  workOrder     WorkOrder?     @relation(fields: [workOrderId], references: [id])
-  checklistItem ChecklistItem? @relation(fields: [checklistItemId], references: [id])
+  organization   Organization     @relation(fields: [organizationId], references: [id])
+  uploadedBy     User?            @relation(fields: [uploadedById], references: [id])
+  property       Property?        @relation(fields: [propertyId], references: [id])
+  unit           Unit?            @relation(fields: [unitId], references: [id])
+  asset          Asset?           @relation(fields: [assetId], references: [id])
+  workOrder      WorkOrder?       @relation(fields: [workOrderId], references: [id])
+  checklistItem  ChecklistItem?   @relation(fields: [checklistItemId], references: [id])
+  workOrderLinks WorkOrderPhoto[]
 
   @@index([organizationId, takenAt])
   @@index([propertyId])
@@ -296,7 +297,8 @@ model WorkOrder {
   createdBy      User             @relation("WorkOrderCreator", fields: [createdById], references: [id])
   assignedTo     User?            @relation("WorkOrderAssignee", fields: [assignedToId], references: [id])
   vendor         Vendor?          @relation(fields: [vendorId], references: [id])
-  photos         Photo[]
+  photos         Photo[] // photos uploaded directly to this work order (owned by it)
+  photoLinks     WorkOrderPhoto[] // existing photos (property / unit / checklist item) linked to it
   bids           Bid[]
   events         WorkOrderEvent[]
   checklists     Checklist[] // runs attached to this work order
@@ -490,4 +492,21 @@ model PlacedSymbol {
 
   floorPlan FloorPlan     @relation(fields: [floorPlanId], references: [id])
   symbol    SymbolLibrary @relation(fields: [symbolId], references: [id])
+}
+
+/// An existing photo (owned by a property, unit or checklist item) shown on a work order without being copied.
+/// Deleting the work order only deletes this row; the photo and its files stay with their owner.
+model WorkOrderPhoto {
+  id          String      @id @default(uuid())
+  workOrderId String
+  photoId     String
+  stage       PhotoStage? // before / during / after, specific to this work order
+  caption     String? // overrides the photo's own caption on this work order
+  createdAt   DateTime    @default(now())
+
+  workOrder WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  photo     Photo     @relation(fields: [photoId], references: [id], onDelete: Cascade)
+
+  @@unique([workOrderId, photoId])
+  @@index([photoId])
 }
