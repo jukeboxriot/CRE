@@ -1,0 +1,318 @@
+// schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== ENUMS ====================
+enum WorkOrderStatus {
+  DRAFT
+  OPEN
+  PENDING_VENDOR
+  BID_REQUESTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum WorkOrderPriority {
+  LOW
+  MEDIUM
+  HIGH
+  EMERGENCY
+}
+
+enum LeaseType {
+  NNN
+  MODIFIED_GROSS
+  GROSS
+  PERCENTAGE
+}
+
+enum ChecklistType {
+  MOVE_OUT
+  MOVE_IN
+  CONDITION
+  PREVENTIVE_MAINTENANCE
+  COMPLIANCE
+  CUSTOM
+}
+
+enum SymbolCategory {
+  HVAC
+  PLUMBING
+  ELECTRICAL
+  KITCHEN
+  REFRIGERATION
+  FIRE_SAFETY
+  GENERAL
+}
+
+// ==================== ORGANIZATION & USERS ====================
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users         User[]
+  properties    Property[]
+  vendors       Vendor[]
+  workOrders    WorkOrder[]
+  floorPlans    FloorPlan[]
+}
+
+model User {
+  id             String   @id @default(uuid())
+  organizationId String
+  email          String   @unique
+  name           String?
+  role           String   // e.g. "property_manager", "admin", "field_tech"
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  workOrdersCreated WorkOrder[] @relation("WorkOrderCreator")
+  workOrdersAssigned WorkOrder[] @relation("WorkOrderAssignee")
+}
+
+// ==================== PROPERTIES & UNITS ====================
+model Property {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  address        String
+  city           String
+  state          String
+  zip            String
+  location       Unsupported("geometry(Point, 4326)")? // PostGIS
+  propertyType   String   // retail, restaurant, mixed
+  totalSqFt      Decimal?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  units        Unit[]
+  assets       Asset[]
+  photos       Photo[]
+  workOrders   WorkOrder[]
+  floorPlans   FloorPlan[]
+  leases       Lease[]
+}
+
+model Unit {
+  id          String   @id @default(uuid())
+  propertyId  String
+  unitNumber  String
+  name        String?  // e.g. "Suite 101", "Main Dining"
+  sqFt        Decimal?
+  unitType    String?  // restaurant, retail, storage
+  createdAt   DateTime @default(now())
+
+  property   Property    @relation(fields: [propertyId], references: [id])
+  leases     Lease[]
+  floorPlans FloorPlan[]
+  photos     Photo[]
+  workOrders WorkOrder[]
+}
+
+// ==================== LEASES (NNN-FOCUSED) ====================
+model Lease {
+  id            String    @id @default(uuid())
+  unitId        String
+  propertyId    String
+  tenantName    String
+  leaseType     LeaseType @default(NNN)
+  startDate     DateTime
+  endDate       DateTime?
+  baseRent      Decimal
+  camEstimate   Decimal?
+  taxEstimate   Decimal?
+  insuranceEst  Decimal?
+  percentageRent Boolean   @default(false)
+  criticalDates Json?     // flexible store of options, reviews, etc.
+  notes         String?
+  createdAt     DateTime  @default(now())
+
+  unit     Unit     @relation(fields: [unitId], references: [id])
+  property Property @relation(fields: [propertyId], references: [id])
+}
+
+// ==================== ASSETS (incl. Rooftop HVAC) ====================
+model Asset {
+  id          String   @id @default(uuid())
+  propertyId  String
+  name        String
+  assetType   String   // HVAC, WalkInCooler, Hood, etc.
+  model       String?
+  serialNumber String?
+  location    Unsupported("geometry(Point, 4326)")? // rooftop pin
+  installDate DateTime?
+  metadata    Json?    // specs, capacity, etc.
+  createdAt   DateTime @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id])
+  photos   Photo[]
+}
+
+// ==================== PHOTOS / ATTACHMENTS ====================
+model Photo {
+  id          String   @id @default(uuid())
+  url         String
+  caption     String?
+  takenAt     DateTime @default(now())
+  geotag      Unsupported("geometry(Point, 4326)")?
+
+  propertyId  String?
+  unitId      String?
+  assetId     String?
+  workOrderId String?
+  checklistItemId String?
+
+  property     Property?      @relation(fields: [propertyId], references: [id])
+  unit         Unit?          @relation(fields: [unitId], references: [id])
+  asset        Asset?         @relation(fields: [assetId], references: [id])
+  workOrder    WorkOrder?     @relation(fields: [workOrderId], references: [id])
+  checklistItem ChecklistItem? @relation(fields: [checklistItemId], references: [id])
+}
+
+// ==================== WORK ORDERS ====================
+model WorkOrder {
+  id              String           @id @default(uuid())
+  organizationId  String
+  propertyId      String
+  unitId          String?
+  title           String
+  description     String?
+  status          WorkOrderStatus  @default(OPEN)
+  priority        WorkOrderPriority @default(MEDIUM)
+  locationPin     Unsupported("geometry(Point, 4326)")? // satellite pin
+  locationDescription String?
+  nteAmount       Decimal?
+  dueDate         DateTime?
+  vendorResponseDeadline DateTime?
+  createdById     String
+  assignedToId    String?
+  vendorId        String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  property     Property     @relation(fields: [propertyId], references: [id])
+  unit         Unit?        @relation(fields: [unitId], references: [id])
+  createdBy    User         @relation("WorkOrderCreator", fields: [createdById], references: [id])
+  assignedTo   User?        @relation("WorkOrderAssignee", fields: [assignedToId], references: [id])
+  vendor       Vendor?      @relation(fields: [vendorId], references: [id])
+  photos       Photo[]
+  bids         Bid[]
+}
+
+model Bid {
+  id          String   @id @default(uuid())
+  workOrderId String
+  vendorId    String
+  amount      Decimal?
+  notes       String?
+  status      String   // requested, submitted, accepted, rejected
+  submittedAt DateTime?
+  createdAt   DateTime @default(now())
+
+  workOrder WorkOrder @relation(fields: [workOrderId], references: [id])
+  vendor    Vendor    @relation(fields: [vendorId], references: [id])
+}
+
+// ==================== VENDORS ====================
+model Vendor {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  contactName    String?
+  email          String?
+  phone          String?
+  specialties    String[] // e.g. ["HVAC", "Plumbing", "Kitchen Equipment"]
+  rating         Decimal?
+  coiExpiry      DateTime?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  workOrders   WorkOrder[]
+  bids         Bid[]
+}
+
+// ==================== CHECKLISTS ====================
+model Checklist {
+  id          String        @id @default(uuid())
+  propertyId  String?
+  unitId      String?
+  name        String
+  type        ChecklistType
+  completedAt DateTime?
+  createdAt   DateTime      @default(now())
+
+  items ChecklistItem[]
+}
+
+model ChecklistItem {
+  id          String   @id @default(uuid())
+  checklistId String
+  description String
+  requiresPhoto Boolean @default(false)
+  status      String?  // pass, fail, na
+  notes       String?
+  order       Int
+
+  checklist Checklist @relation(fields: [checklistId], references: [id])
+  photos    Photo[]
+}
+
+// ==================== FLOOR PLANS & MEP SYMBOLS ====================
+model FloorPlan {
+  id          String   @id @default(uuid())
+  organizationId String
+  propertyId  String
+  unitId      String?
+  name        String
+  version     Int      @default(1)
+  // Store plan as JSON geometry (walls, dimensions) or SVG/PDF reference
+  geometry    Json?    // walls, doors, windows, dimensions
+  imageUrl    String?  // rendered 2D image
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  property     Property     @relation(fields: [propertyId], references: [id])
+  unit         Unit?        @relation(fields: [unitId], references: [id])
+  placedSymbols PlacedSymbol[]
+}
+
+model SymbolLibrary {
+  id          String         @id @default(uuid())
+  name        String         // e.g. "Walk-in Cooler", "3-Compartment Sink"
+  category    SymbolCategory
+  svgPath     String?        // or icon reference
+  defaultWidth Decimal?
+  defaultHeight Decimal?
+  isRestaurantSpecific Boolean @default(true)
+  metadata    Json?
+
+  placements PlacedSymbol[]
+}
+
+model PlacedSymbol {
+  id            String   @id @default(uuid())
+  floorPlanId   String
+  symbolId      String
+  x             Decimal  // position on plan
+  y             Decimal
+  rotation      Decimal  @default(0)
+  scale         Decimal  @default(1)
+  label         String?
+  notes         String?
+  linkedAssetId String?
+
+  floorPlan FloorPlan     @relation(fields: [floorPlanId], references: [id])
+  symbol    SymbolLibrary @relation(fields: [symbolId], references: [id])
+}
