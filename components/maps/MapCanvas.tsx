@@ -27,6 +27,13 @@ type Props = {
 };
 
 const ESRI_ATTRIBUTION = "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community";
+const esriImagerySource = {
+  type: "raster" as const,
+  tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+  tileSize: 256,
+  maxzoom: 19,
+  attribution: ESRI_ATTRIBUTION,
+};
 const esriStyle = {
   version: 8 as const,
   sources: {
@@ -58,7 +65,7 @@ async function loadLib(): Promise<{ lib: any; style: any }> {
     await import("mapbox-gl/dist/mapbox-gl.css");
     const lib = mod.default ?? mod;
     lib.accessToken = token;
-    return { lib, style: "mapbox://styles/mapbox/satellite-streets-v12" };
+    return { lib, style: MAPBOX_STYLE };
   }
   const mod: any = await import("maplibre-gl");
   await import("maplibre-gl/dist/maplibre-gl.css");
@@ -68,6 +75,7 @@ async function loadLib(): Promise<{ lib: any; style: any }> {
   return { lib, style: esriStyle };
 }
 
+const MAPBOX_STYLE = "mapbox://styles/mapbox/satellite-streets-v12";
 const DEFAULT_CENTER = { lat: 39, lng: -98 };
 
 function pinElement(color: string, title: string, id?: string, clickable?: boolean) {
@@ -93,6 +101,7 @@ export default function MapCanvas({ pins, picker, center, centerKey, zoom, heigh
   routerRef.current = router;
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [basemap, setBasemap] = useState<"mapbox" | "mapbox+esri" | "esri">("esri");
 
   // ---- create the map once
   useEffect(() => {
@@ -113,6 +122,28 @@ export default function MapCanvas({ pins, picker, center, centerKey, zoom, heigh
           zoom: zoom ?? (hasStart ? 17 : 3.5),
           attributionControl: true,
         });
+        const usingMapbox = style === MAPBOX_STYLE;
+        setBasemap(usingMapbox ? "mapbox" : "esri");
+        if (usingMapbox) {
+          // If Mapbox refuses the satellite imagery tiles (rate-limited / plan or token restrictions),
+          // keep the Mapbox roads + labels and put Esri World Imagery underneath so the map stays usable.
+          let fellBack = false;
+          map.on("error", (e: any) => {
+            const status = e?.error?.status;
+            const url: string = e?.error?.url ?? "";
+            if (fellBack || ![401, 402, 403, 429].includes(status) || !/mapbox\.satellite|\/v4\/mapbox\./.test(url) || !/satellite/.test(url)) return;
+            fellBack = true;
+            try {
+              // Directly above the (empty) Mapbox satellite layer, below roads and labels.
+              const layers: { id: string; source?: string; type: string }[] = map.getStyle().layers ?? [];
+              const sat = layers.findIndex((l) => l.type === "raster" && /satellite/.test(`${l.id}${l.source ?? ""}`));
+              const before = sat >= 0 ? layers[sat + 1]?.id : layers.find((l) => l.type !== "background")?.id;
+              map.addSource("esri-fallback", esriImagerySource);
+              map.addLayer({ id: "esri-fallback", type: "raster", source: "esri-fallback" }, before);
+              setBasemap("mapbox+esri");
+            } catch { /* style not ready; ignore */ }
+          });
+        }
         map.addControl(new lib.NavigationControl({ showCompass: false }), "top-right");
         mapRef.current = map;
         map.on("load", () => {
@@ -206,7 +237,7 @@ export default function MapCanvas({ pins, picker, center, centerKey, zoom, heigh
 
   return (
     <div className={`relative overflow-hidden rounded-lg border ${heightClass}`}>
-      <div ref={container} className="h-full w-full" data-testid="map" data-ready={ready ? "1" : "0"} />
+      <div ref={container} className="h-full w-full" data-testid="map" data-ready={ready ? "1" : "0"} data-basemap={basemap} />
       {!ready && !error && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-gray-100 text-sm text-gray-500">Loading map…</div>
       )}
