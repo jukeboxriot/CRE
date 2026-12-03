@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { seedWorkOrders } from "./seed-work-orders";
 
 const prisma = new PrismaClient();
 
@@ -265,6 +266,8 @@ async function seedPortfolio() {
     }
     console.log(`Seeded ${sp.name}: ${units.length} units`);
   }
+
+  await seedWorkOrders(prisma, org.id);
 }
 
 async function main() {
