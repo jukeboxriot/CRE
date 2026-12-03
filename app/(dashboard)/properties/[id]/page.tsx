@@ -12,6 +12,8 @@ import { Badge, Card, PageHeader, Stat, btnPrimary, btnSecondary, linkCls } from
 import { DeleteButton } from "@/components/form";
 import { RecoveryPanel } from "@/components/properties/ChargeBreakdown";
 import { OPEN_STATUSES, sortByUrgency } from "@/lib/work-orders";
+import { loadChecklistStats } from "@/lib/checklist-queries";
+import { ProgressBar, RunStatusBadge } from "@/components/checklists/bits";
 import PhotoSection from "@/components/photos/PhotoSection";
 import { OpenWorkOrdersTable } from "@/components/work-orders/OpenWorkOrdersTable";
 import { deleteLease, deleteProperty, deleteUnit } from "../actions";
@@ -27,6 +29,7 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
   });
   if (!property) notFound();
   const loc = await getPropertyLocation(id);
+  const checklistStats = await loadChecklistStats(org.id, id);
   const openWorkOrders = sortByUrgency(
     await prisma.workOrder.findMany({
       where: { propertyId: id, status: { in: OPEN_STATUSES } },
@@ -92,6 +95,38 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
           </div>
         </div>
         {openWorkOrders.length === 0 ? <p className="text-sm text-gray-500">No open work orders.</p> : <OpenWorkOrdersTable rows={openWorkOrders} />}
+      </Card>
+
+      <Card className="mt-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Recent checklists</h2>
+            <p className="text-sm text-gray-500">
+              {checklistStats.inProgress} in progress · {checklistStats.completed30} completed in the last 30 days
+              {checklistStats.openFindings > 0 && <span className="text-red-700"> · {checklistStats.openFindings} failed item{checklistStats.openFindings === 1 ? "" : "s"} without a work order</span>}
+            </p>
+          </div>
+          <div className="flex items-center gap-4 text-sm">
+            <Link href={`/checklists?property=${id}`} className={linkCls}>View all</Link>
+            <Link href={`/checklists/new?propertyId=${id}`} className={btnPrimary}>Start checklist</Link>
+          </div>
+        </div>
+        {checklistStats.recent.length === 0 ? (
+          <p className="text-sm text-gray-500">No checklists yet for this property.</p>
+        ) : (
+          <table className="w-full text-sm" data-testid="property-checklists">
+            <tbody className="divide-y divide-gray-100">
+              {checklistStats.recent.map(({ run, p, findings }) => (
+                <tr key={run.id}>
+                  <td className="py-2 pr-2"><Link href={`/checklists/${run.id}`} className={`${linkCls} font-medium`}>{run.name}</Link>{run.unit && <span className="text-gray-500"> · Suite {run.unit.unitNumber}</span>}</td>
+                  <td className="py-2 pr-2"><RunStatusBadge completedAt={run.completedAt} done={p.done} /></td>
+                  <td className="py-2 pr-2"><ProgressBar done={p.done} total={p.total} failed={p.failed} /></td>
+                  <td className="py-2 text-right text-xs">{p.failed ? <span className="text-red-700">{p.failed} failed{findings ? ` · ${findings} no WO` : ""}</span> : <span className="text-gray-400">no failures</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </Card>
 
       <PhotoSection

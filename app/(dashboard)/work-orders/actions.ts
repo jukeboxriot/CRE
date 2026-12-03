@@ -68,8 +68,27 @@ export async function createWorkOrder(_prev: FormState, fd: FormData): Promise<F
   await prisma.workOrderEvent.create({
     data: { workOrderId: wo.id, type: "CREATED", toStatus: d.status, message: "Work order created", createdById: user.id },
   });
+  const itemId = raw(fd).checklistItemId;
+  if (itemId) await linkChecklistItem(wo.id, itemId, org.id, user.id);
   refresh();
   redirect(`/work-orders/${wo.id}`);
+}
+
+/** A work order created from a failed checklist item: link it back and carry the item's photos over as "before" photos. */
+async function linkChecklistItem(workOrderId: string, itemId: string, organizationId: string, userId: string) {
+  const item = await prisma.checklistItem.findFirst({
+    where: { id: itemId, workOrderId: null, checklist: { organizationId } },
+    select: { id: true, description: true, checklist: { select: { id: true, name: true } } },
+  });
+  if (!item) return;
+  await prisma.$transaction([
+    prisma.checklistItem.update({ where: { id: item.id }, data: { workOrderId } }),
+    prisma.photo.updateMany({ where: { checklistItemId: item.id, stage: null }, data: { stage: "BEFORE" } }),
+    prisma.photo.updateMany({ where: { checklistItemId: item.id }, data: { workOrderId } }),
+    prisma.workOrderEvent.create({
+      data: { workOrderId, type: "NOTE", message: `Created from checklist "${item.checklist.name}", item: ${item.description}`, createdById: userId },
+    }),
+  ]);
 }
 
 export async function updateWorkOrder(id: string, _prev: FormState, fd: FormData): Promise<FormState> {

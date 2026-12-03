@@ -222,7 +222,7 @@ export const startChecklistSchema = z.object({
 });
 
 export const itemAnswerSchema = z.object({
-  status: z.preprocess(blank, z.enum(["pass", "fail", "na"]).optional()),
+  status: z.preprocess(blank, z.enum(["pass", "fail", "na", "clear"]).optional()),
   textValue: optStr(2000),
   numberValue: z.preprocess(blank, z.coerce.number({ invalid_type_error: "Enter a number" }).min(-1e9).max(1e9).optional()),
   notes: optStr(2000),

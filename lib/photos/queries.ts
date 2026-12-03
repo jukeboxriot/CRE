@@ -15,6 +15,7 @@ export type PhotoView = {
   /** Where it's attached, e.g. "Work order: Roof leak" */
   label: string;
   href: string | null;
+  checklistItemId: string | null;
 };
 
 /** Photos matching `where` (already org-scoped by the caller), oldest first, with context labels and EXIF GPS. */
@@ -32,6 +33,7 @@ export async function loadPhotoViews(where: Prisma.PhotoWhereInput, opts: { take
       width: true,
       height: true,
       originalName: true,
+      checklistItemId: true,
       unit: { select: { unitNumber: true } },
       workOrder: { select: { id: true, title: true } },
       checklistItem: { select: { description: true, checklist: { select: { id: true, name: true } } } },
@@ -65,6 +67,7 @@ export async function loadPhotoViews(where: Prisma.PhotoWhereInput, opts: { take
       originalName: r.originalName,
       label,
       href,
+      checklistItemId: r.checklistItemId,
     };
   });
 }

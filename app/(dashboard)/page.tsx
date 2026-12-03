@@ -3,6 +3,8 @@ import { getOrganization } from "@/lib/org";
 import { loadProperties, summarizePortfolio } from "@/lib/portfolio";
 import { fmtDate, money, num, pct, titleCase } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
+import { loadChecklistStats } from "@/lib/checklist-queries";
+import { ProgressBar, RunStatusBadge } from "@/components/checklists/bits";
 import { OPEN_STATUSES, isOverdue, sortByUrgency } from "@/lib/work-orders";
 import { OpenWorkOrdersTable } from "@/components/work-orders/OpenWorkOrdersTable";
 import { Badge, Card, PageHeader, Stat, btnPrimary, linkCls } from "@/components/ui";
@@ -18,6 +20,7 @@ export default async function DashboardPage() {
       include: { property: { select: { id: true, name: true } }, vendor: { select: { name: true } } },
     }),
   );
+  const checklistStats = await loadChecklistStats(org.id);
   const woOverdue = openWos.filter((w) => isOverdue(w)).length;
   const woUrgent = openWos.filter((w) => w.priority === "HIGH" || w.priority === "EMERGENCY").length;
 
@@ -67,6 +70,12 @@ export default async function DashboardPage() {
             <Link href="/work-orders?priority=EMERGENCY" className="block"><Stat label="Urgent work orders" value={<span className={woUrgent ? "text-orange-600" : undefined}>{num(woUrgent)}</span>} sub="High + emergency priority" /></Link>
           </div>
 
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3" data-testid="checklist-stats">
+            <Link href="/checklists?status=open" className="block"><Stat label="Checklists in progress" value={num(checklistStats.inProgress)} sub="Started, not completed" /></Link>
+            <Link href="/checklists?status=completed" className="block"><Stat label="Completed (30 days)" value={num(checklistStats.completed30)} sub="Inspections and maintenance checks" /></Link>
+            <Link href="/checklists" className="block"><Stat label="Failed items w/o work order" value={<span className={checklistStats.openFindings ? "text-red-600" : undefined}>{num(checklistStats.openFindings)}</span>} sub="Findings nobody has actioned" /></Link>
+          </div>
+
           <Card className="mt-6">
             <div className="mb-3 flex items-center justify-between">
               <div>
@@ -76,6 +85,33 @@ export default async function DashboardPage() {
               <Link href="/work-orders" className={linkCls}>View all</Link>
             </div>
             {openWos.length === 0 ? <p className="text-sm text-gray-500">No open work orders.</p> : <OpenWorkOrdersTable rows={openWos.slice(0, 6)} showProperty />}
+          </Card>
+
+          <Card className="mt-6">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-semibold">Recent checklists</h2>
+                <p className="text-sm text-gray-500">Latest runs across the portfolio</p>
+              </div>
+              <Link href="/checklists" className={linkCls}>View all</Link>
+            </div>
+            {checklistStats.recent.length === 0 ? (
+              <p className="text-sm text-gray-500">No checklists yet. <Link href="/checklists/new" className={linkCls}>Start one</Link>.</p>
+            ) : (
+              <table className="w-full text-sm" data-testid="dashboard-checklists">
+                <tbody className="divide-y divide-gray-100">
+                  {checklistStats.recent.map(({ run, p, findings }) => (
+                    <tr key={run.id}>
+                      <td className="py-2 pr-2"><Link href={`/checklists/${run.id}`} className={`${linkCls} font-medium`}>{run.name}</Link></td>
+                      <td className="py-2 pr-2 text-gray-600">{run.property?.name}</td>
+                      <td className="py-2 pr-2"><RunStatusBadge completedAt={run.completedAt} done={p.done} /></td>
+                      <td className="py-2 pr-2"><ProgressBar done={p.done} total={p.total} failed={p.failed} /></td>
+                      <td className="py-2 text-right text-xs">{p.failed ? <span className="text-red-700">{p.failed} failed{findings ? ` · ${findings} no WO` : ""}</span> : <span className="text-gray-400">—</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </Card>
 
           <Card className="mt-8">

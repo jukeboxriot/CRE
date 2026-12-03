@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Field, Form, SelectField, SubmitButton, TextAreaField, type FormAction } from "@/components/form";
 import { PinPicker, PropertyUnitFields, WorkOrderLocationProvider, type PropertyOption } from "@/components/work-orders/LocationFields";
@@ -31,6 +32,8 @@ export default function WorkOrderForm({
   users,
   cancelHref,
   submitLabel,
+  hidden,
+  banner,
 }: {
   action: FormAction;
   defaults?: WorkOrderDefaults;
@@ -39,9 +42,14 @@ export default function WorkOrderForm({
   users: { id: string; name: string }[];
   cancelHref: string;
   submitLabel: string;
+  /** Extra hidden fields, e.g. the checklist item a work order is being created from. */
+  hidden?: Record<string, string>;
+  banner?: ReactNode;
 }) {
   return (
     <Form action={action} className="max-w-4xl">
+      {banner}
+      {hidden && Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <WorkOrderLocationProvider properties={properties} defaults={{ propertyId: defaults.propertyId, unitId: defaults.unitId, lat: defaults.lat, lng: defaults.lng }}>
         <PropertyUnitFields />
 
@@ -54,7 +62,7 @@ export default function WorkOrderForm({
             name="category"
             placeholder="—"
             defaultValue={defaults.category}
-            options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+            options={[...(defaults.category && !CATEGORIES.includes(defaults.category) ? [defaults.category] : []), ...CATEGORIES].map((c) => ({ value: c, label: c }))}
           />
           <SelectField
             label="Status"
