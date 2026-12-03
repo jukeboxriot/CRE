@@ -136,12 +136,12 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
 
       <PhotoSection
         title="Photos"
-        where={{ organizationId: org.id, propertyId: id }}
+        where={{ organizationId: org.id, propertyId: id, hvacUnitId: null }} // unit pictures live on each HVAC unit
         target={{ propertyId: id }}
         units={property.units.map((u) => ({ id: u.id, label: `Suite ${u.unitNumber}${u.name ? ` · ${u.name}` : ""}` }))}
         newestFirst
         showStage
-        emptyText="No photos yet. Drop some below to document the property."
+        emptyText="No photos yet. Drop some below to document the property. Pictures of HVAC equipment are kept on each unit."
       />
 
       <div className="mt-8 mb-3 flex items-center justify-between">

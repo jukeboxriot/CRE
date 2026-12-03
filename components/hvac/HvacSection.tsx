@@ -15,13 +15,13 @@ export default function HvacSection({ propertyId, rows }: { propertyId: string; 
           <h2 className="text-lg font-semibold">HVAC inventory</h2>
           <p className="text-sm text-gray-500">
             {live.length} active unit{live.length === 1 ? "" : "s"}
-            {HVAC_CLASSES.map((c) => ` · ${live.filter((r) => r.equipmentClass === c).length} ${CLASS_LABEL[c].toLowerCase()}`).join("")}
+            {HVAC_CLASSES.map((c) => ` · ${live.filter((r) => r.equipmentClass === c).length} ${CLASS_LABEL[c]}`).join("")}
             {attention > 0 && <span className="text-red-700"> · {attention} need{attention === 1 ? "s" : ""} attention</span>}
           </p>
         </div>
         <div className="flex items-center gap-4 text-sm">
           <Link href={`/properties/${propertyId}/hvac`} className={linkCls}>Manage inventory</Link>
-          <Link href={`/properties/${propertyId}/hvac/new`} className={btnPrimary} data-testid="add-hvac">Add unit</Link>
+          <Link href={`/properties/${propertyId}/hvac/new`} className={btnPrimary} data-testid="add-hvac">Add HVAC unit</Link>
         </div>
       </div>
       {rows.length === 0 ? (
