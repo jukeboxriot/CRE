@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { parseCriticalDates } from "@/lib/critical-dates";
 import { CHECKLIST_TYPES, ITEM_TYPES } from "@/lib/checklists";
+import { HEAT_TYPES, HVAC_CLASSES, HVAC_STATUSES, HVAC_SUBTYPES, isValidPair, SUBTYPES_BY_CLASS, SUBTYPE_LABEL, CLASS_LABEL, type HvacClass } from "@/lib/hvac";
 
 export const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 
@@ -18,7 +19,10 @@ export const reqNum = (min = 0, max = 1e9) =>
 export const isoDate = z
   .string({ required_error: "Required" })
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
-  .refine((s) => new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s, "Invalid date")
+  .refine((s) => {
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s; // a malformed string must fail validation, not throw
+  }, "Invalid date")
   .transform((s) => new Date(`${s}T00:00:00Z`));
 
 export const PROPERTY_TYPES = ["retail", "restaurant", "mixed"] as const;
@@ -125,6 +129,7 @@ export const workOrderSchema = z
     status: z.preprocess(blank, z.enum(WO_STATUSES).default("OPEN")),
     priority: z.preprocess(blank, z.enum(WO_PRIORITIES).default("MEDIUM")),
     vendorId: optStr(100),
+    hvacUnitId: optStr(100),
     assignedToId: optStr(100),
     nteAmount: optNum(0),
     dueDate: z.preprocess(blank, isoDate.optional()),
@@ -227,3 +232,39 @@ export const itemAnswerSchema = z.object({
   numberValue: z.preprocess(blank, z.coerce.number({ invalid_type_error: "Enter a number" }).min(-1e9).max(1e9).optional()),
   notes: optStr(2000),
 });
+
+// ------------------------------------------------------------ HVAC inventory
+export const hvacUnitSchema = z
+  .object({
+    unitId: optStr(100), // the suite it serves
+    tag: reqStr("Tag", 40),
+    equipmentClass: z.enum(HVAC_CLASSES, { errorMap: () => ({ message: "Choose A/C or hood ventilation" }) }),
+    subtype: z.enum(HVAC_SUBTYPES, { errorMap: () => ({ message: "Choose a type" }) }),
+    manufacturer: optStr(100),
+    model: optStr(100),
+    serialNumber: optStr(100),
+    tonnage: optNum(0.1, 500),
+    cfm: z.preprocess(blank, z.coerce.number({ invalid_type_error: "Enter a number" }).int("Whole CFM only").min(1).max(1_000_000).optional()),
+    heatType: optStr(60),
+    refrigerant: optStr(30),
+    installDate: z.preprocess(blank, isoDate.optional()),
+    warrantyExpiry: z.preprocess(blank, isoDate.optional()),
+    location: optStr(200),
+    status: z.preprocess(blank, z.enum(HVAC_STATUSES).default("ACTIVE")),
+    lastServiceDate: z.preprocess(blank, isoDate.optional()),
+    notes: optStr(5000),
+  })
+  .superRefine((v, ctx) => {
+    const add = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+    if (!isValidPair(v.equipmentClass, v.subtype)) {
+      add("subtype", `${SUBTYPE_LABEL[v.subtype]} isn't a ${CLASS_LABEL[v.equipmentClass]} type. Choose ${SUBTYPES_BY_CLASS[v.equipmentClass].map((s) => SUBTYPE_LABEL[s]).join(" or ")}.`);
+      return;
+    }
+    const c: HvacClass = v.equipmentClass;
+    if (c === "HOOD" && v.tonnage !== undefined) add("tonnage", "Tonnage applies to A/C units only; use CFM for hoods");
+    if (c === "AC" && v.cfm !== undefined) add("cfm", "CFM applies to hood ventilation only; use tonnage for A/C");
+    if (c === "HOOD" && v.refrigerant !== undefined) add("refrigerant", "Refrigerant applies to A/C units only");
+    if (v.heatType !== undefined && !HEAT_TYPES[c].includes(v.heatType)) add("heatType", `Choose one of: ${HEAT_TYPES[c].join(", ")}`);
+    if (v.installDate && v.warrantyExpiry && v.warrantyExpiry < v.installDate) add("warrantyExpiry", "Warranty can't expire before the install date");
+  });
+export type HvacUnitInput = z.infer<typeof hvacUnitSchema>;

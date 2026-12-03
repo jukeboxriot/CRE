@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getOrganization } from "@/lib/org";
 import { getStorage } from "@/lib/storage";
 import { deletePhotosByWhere } from "@/lib/photos/service";
-import { linkPhotosToWorkOrder, removePhotoFromWorkOrder } from "@/lib/photos/ownership";
+import { linkPhotosToHvacUnit, linkPhotosToWorkOrder, removePhotoFromHvacUnit, removePhotoFromWorkOrder } from "@/lib/photos/ownership";
 import { parseTags } from "@/lib/photos/tags";
 import { photoMetaSchema } from "@/lib/validation";
 
@@ -75,5 +75,38 @@ export async function removeWorkOrderPhoto(workOrderId: string, photoId: string)
   return {
     ok: true,
     message: r === "unlinked" ? "Removed from the work order. The photo is still on its property." : r === "deleted" ? "Photo deleted." : "Removed from the work order. Another work order still uses it, so it was kept on the property.",
+  };
+}
+
+// ------------------------------------------------------------------ photos on an HVAC unit
+/** Link existing property / suite / checklist photos to an HVAC unit. Nothing is copied or moved. */
+export async function linkExistingPhotosToHvac(hvacUnitId: string, photoIds: string[]): Promise<WorkOrderPhotoResult> {
+  const org = await getOrganization();
+  const r = await linkPhotosToHvacUnit(prisma, { organizationId: org.id, hvacUnitId, photoIds });
+  if ("error" in r) return { ok: false, error: r.error };
+  revalidatePath("/", "layout");
+  return { ok: true, message: `Linked ${r.linked} photo${r.linked === 1 ? "" : "s"}${r.skipped ? ` (${r.skipped} skipped: already linked or not from this property)` : ""}` };
+}
+
+/** Edit how a LINKED photo is captioned on one HVAC unit. The photo itself is untouched. */
+export async function updateHvacPhoto(hvacUnitId: string, photoId: string, meta: { caption?: string }): Promise<PhotoActionResult> {
+  const org = await getOrganization();
+  const p = photoMetaSchema.pick({ caption: true }).safeParse(meta);
+  if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "Invalid caption" };
+  const r = await prisma.hvacUnitPhoto.updateMany({ where: { hvacUnitId, photoId, hvacUnit: { organizationId: org.id } }, data: { caption: p.data.caption ?? null } });
+  if (!r.count) return { ok: false, error: "Photo is not linked to this unit" };
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** "Remove from unit": unlink a linked photo; delete (or, if still linked elsewhere, release) one uploaded to the unit. */
+export async function removeHvacPhoto(hvacUnitId: string, photoId: string): Promise<WorkOrderPhotoResult> {
+  const org = await getOrganization();
+  const r = await removePhotoFromHvacUnit({ db: prisma, storage: getStorage() }, org.id, hvacUnitId, photoId);
+  if (!r) return { ok: false, error: "Photo not found on this unit" };
+  revalidatePath("/", "layout");
+  return {
+    ok: true,
+    message: r === "unlinked" ? "Removed from the unit. The photo is still on its property." : r === "deleted" ? "Photo deleted." : "Removed from the unit. Something else still uses it, so it was kept on the property.",
   };
 }

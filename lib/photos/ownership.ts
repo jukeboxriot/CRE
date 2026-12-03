@@ -6,13 +6,13 @@ import type { StorageAdapter } from "@/lib/storage/types";
  *
  *  - A photo is OWNED by exactly one thing: the property / unit it was uploaded to, the checklist item it was
  *    taken for, or the work order it was uploaded to directly (Photo.workOrderId).
- *  - A work order can also LINK existing photos (WorkOrderPhoto) without copying or moving them.
- *  - Deleting a work order removes its links and deletes only the photos IT owns, and only when no other work
- *    order still links them. A photo that is still linked elsewhere is kept and released to its property/unit.
+ *  - A work order (WorkOrderPhoto) or an HVAC unit (HvacUnitPhoto) can also LINK existing photos without copying or moving them.
+ *  - Deleting a work order / HVAC unit removes its links and deletes only the photos IT owns, and only when nothing
+ *    else still links them. A photo that is still linked elsewhere is kept and released to its property/suite.
  *  - Linked photos are never touched: neither the row nor the files.
  */
 
-export type PhotoDb = Pick<PrismaClient, "photo" | "workOrderPhoto" | "workOrder">;
+export type PhotoDb = Pick<PrismaClient, "photo" | "workOrderPhoto" | "workOrder" | "hvacUnitPhoto" | "hvacUnit">;
 export type PhotoDeps = { db: PhotoDb; storage: StorageAdapter };
 
 /** Split owned photos into those that can be deleted and those that must be kept (still linked by a work order). */
@@ -33,6 +33,8 @@ async function destroy({ db, storage }: PhotoDeps, photos: FileKeys[]) {
 }
 
 const KEYS = { id: true, storageKey: true, displayKey: true, thumbKey: true } as const;
+const LINK_COUNT = { _count: { select: { workOrderLinks: true, hvacLinks: true } } } as const;
+const linkCountOf = (p: { _count: { workOrderLinks: number; hvacLinks: number } }) => p._count.workOrderLinks + p._count.hvacLinks;
 
 export type CleanupResult = { deleted: number; kept: number };
 
@@ -41,8 +43,8 @@ export type CleanupResult = { deleted: number; kept: number };
  * those are kept and `release` is applied so they no longer point at the departing owner.
  */
 async function cleanupOwned(deps: PhotoDeps, ownedWhere: Prisma.PhotoWhereInput, release: Prisma.PhotoUpdateManyMutationInput & Prisma.PhotoUncheckedUpdateManyInput): Promise<CleanupResult> {
-  const owned = await deps.db.photo.findMany({ where: ownedWhere, select: { ...KEYS, _count: { select: { workOrderLinks: true } } } });
-  const { remove, keep } = partitionOwnedPhotos(owned.map((p) => ({ id: p.id, linkCount: p._count.workOrderLinks })));
+  const owned = await deps.db.photo.findMany({ where: ownedWhere, select: { ...KEYS, ...LINK_COUNT } });
+  const { remove, keep } = partitionOwnedPhotos(owned.map((p) => ({ id: p.id, linkCount: linkCountOf(p) })));
   if (keep.length) await deps.db.photo.updateMany({ where: { id: { in: keep } }, data: release });
   await destroy(deps, owned.filter((p) => remove.includes(p.id)));
   return { deleted: remove.length, kept: keep.length };
@@ -76,9 +78,9 @@ export async function removePhotoFromWorkOrder(deps: PhotoDeps, organizationId: 
     await deps.db.workOrderPhoto.deleteMany({ where: { id: link.id } });
     return "unlinked";
   }
-  const owned = await deps.db.photo.findFirst({ where: { id: photoId, workOrderId, organizationId }, select: { ...KEYS, _count: { select: { workOrderLinks: true } } } });
+  const owned = await deps.db.photo.findFirst({ where: { id: photoId, workOrderId, organizationId }, select: { ...KEYS, ...LINK_COUNT } });
   if (!owned) return null;
-  if (owned._count.workOrderLinks > 0) {
+  if (linkCountOf(owned) > 0) {
     await deps.db.photo.updateMany({ where: { id: photoId }, data: { workOrderId: null } });
     return "released";
   }
@@ -131,4 +133,47 @@ export async function autoLinkItemPhoto(db: PhotoDb & Pick<PrismaClient, "checkl
   if (!workOrderId) return null;
   await db.workOrderPhoto.createMany({ data: [{ workOrderId, photoId, stage: item?.workOrderId ? "BEFORE" : null }], skipDuplicates: true });
   return workOrderId;
+}
+
+// ------------------------------------------------------------------ HVAC units
+
+/** Call before deleting an HVAC unit. Links go; photos uploaded to it go unless a work order / another unit links them. */
+export async function cleanupHvacUnitPhotos(deps: PhotoDeps, hvacUnitId: string): Promise<CleanupResult & { linksRemoved: number }> {
+  const { count } = await deps.db.hvacUnitPhoto.deleteMany({ where: { hvacUnitId } });
+  const r = await cleanupOwned(deps, { hvacUnitId }, { hvacUnitId: null });
+  return { ...r, linksRemoved: count };
+}
+
+/** "Remove from unit": unlink a linked photo; delete (or release, if still linked elsewhere) one uploaded to the unit. */
+export async function removePhotoFromHvacUnit(deps: PhotoDeps, organizationId: string, hvacUnitId: string, photoId: string): Promise<RemoveResult | null> {
+  const link = await deps.db.hvacUnitPhoto.findFirst({ where: { hvacUnitId, photoId, hvacUnit: { organizationId } }, select: { id: true } });
+  if (link) {
+    await deps.db.hvacUnitPhoto.deleteMany({ where: { id: link.id } });
+    return "unlinked";
+  }
+  const owned = await deps.db.photo.findFirst({ where: { id: photoId, hvacUnitId, organizationId }, select: { ...KEYS, ...LINK_COUNT } });
+  if (!owned) return null;
+  if (linkCountOf(owned) > 0) {
+    await deps.db.photo.updateMany({ where: { id: photoId }, data: { hvacUnitId: null } });
+    return "released";
+  }
+  await destroy(deps, [owned]);
+  return "deleted";
+}
+
+/**
+ * Link existing photos to an HVAC unit. Eligible: photos of the unit's own property (incl. its suites and checklists)
+ * that no work order and no other HVAC unit owns. Already-linked photos are skipped. Nothing is copied or moved.
+ */
+export async function linkPhotosToHvacUnit(db: PhotoDb, args: { organizationId: string; hvacUnitId: string; photoIds: string[] }): Promise<LinkResult | { error: string }> {
+  const unit = await db.hvacUnit.findFirst({ where: { id: args.hvacUnitId, organizationId: args.organizationId }, select: { id: true, propertyId: true } });
+  if (!unit) return { error: "HVAC unit not found" };
+  const ids = [...new Set(args.photoIds)];
+  if (!ids.length) return { error: "Pick at least one photo" };
+  const eligible = await db.photo.findMany({ where: { id: { in: ids }, organizationId: args.organizationId, propertyId: unit.propertyId, workOrderId: null, hvacUnitId: null }, select: { id: true } });
+  const existing = await db.hvacUnitPhoto.findMany({ where: { hvacUnitId: unit.id, photoId: { in: eligible.map((p) => p.id) } }, select: { photoId: true } });
+  const have = new Set(existing.map((e) => e.photoId));
+  const fresh = eligible.filter((p) => !have.has(p.id));
+  if (fresh.length) await db.hvacUnitPhoto.createMany({ data: fresh.map((p) => ({ hvacUnitId: unit.id, photoId: p.id })), skipDuplicates: true });
+  return { linked: fresh.length, skipped: ids.length - fresh.length };
 }

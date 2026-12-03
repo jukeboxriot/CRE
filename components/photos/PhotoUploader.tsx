@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-type Target = { propertyId?: string; unitId?: string; workOrderId?: string; checklistItemId?: string };
+type Target = { propertyId?: string; unitId?: string; workOrderId?: string; checklistItemId?: string; hvacUnitId?: string };
 type Row = { key: number; name: string; state: "uploading" | "done" | "error"; message?: string };
 
 const STAGES = [
@@ -22,6 +22,7 @@ export default function PhotoUploader({
   defaultStage = "",
   compact,
   testId = "photo-uploader",
+  tagOptions,
 }: {
   target: Target;
   units?: { id: string; label: string }[];
@@ -29,12 +30,15 @@ export default function PhotoUploader({
   defaultStage?: string;
   compact?: boolean;
   testId?: string;
+  /** Offer a tag picker applied to every file in this upload (e.g. "data plate"). */
+  tagOptions?: { value: string; label: string }[];
 }) {
   const router = useRouter();
   const [rows, setRows] = useState<Row[]>([]);
   const [over, setOver] = useState(false);
   const [stage, setStage] = useState(defaultStage);
   const [unitId, setUnitId] = useState("");
+  const [tag, setTag] = useState("");
   const seq = useRef(0);
   const pick = useRef<HTMLInputElement>(null);
   const cam = useRef<HTMLInputElement>(null);
@@ -51,9 +55,10 @@ export default function PhotoUploader({
       for (let job = queue.shift(); job; job = queue.shift()) {
         const fd = new FormData();
         fd.set("file", job.f);
-        const t = { ...target, ...(unitId && !target.workOrderId && !target.checklistItemId ? { unitId } : {}) };
+        const t = { ...target, ...(unitId && !target.workOrderId && !target.checklistItemId && !target.hvacUnitId ? { unitId } : {}) };
         for (const [k, v] of Object.entries(t)) if (v) fd.set(k, v);
         if (stage) fd.set("stage", stage);
+        if (tag) fd.set("tags", tag);
         try {
           const res = await fetch("/api/photos", { method: "POST", body: fd });
           const body = await res.json().catch(() => ({}));
@@ -100,6 +105,14 @@ export default function PhotoUploader({
             <select value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Photo stage" className="rounded-md border border-gray-300 bg-white px-2 py-1.5 text-xs">
               {STAGES.map((s) => (
                 <option key={s.value} value={s.value}>{s.label}</option>
+              ))}
+            </select>
+          )}
+          {tagOptions && (
+            <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Photo tag" data-testid="photo-tag-select" className="rounded-md border border-gray-300 bg-white px-2 py-1.5 text-xs">
+              <option value="">No tag</option>
+              {tagOptions.map((t) => (
+                <option key={t.value} value={t.value}>{t.label}</option>
               ))}
             </select>
           )}

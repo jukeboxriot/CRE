@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import type { StorageAdapter } from "../storage/types";
 import {
   cleanupChecklistItemPhotos,
+  cleanupHvacUnitPhotos,
+  linkPhotosToHvacUnit,
+  removePhotoFromHvacUnit,
   cleanupWorkOrderPhotos,
   linkItemPhotosToWorkOrder,
   linkPhotosToWorkOrder,
@@ -12,30 +15,34 @@ import {
 } from "./ownership";
 
 // ------------------------------------------------------------------ a tiny in-memory stand-in for the Prisma calls ownership.ts makes
-type P = { id: string; organizationId: string; propertyId: string | null; unitId: string | null; workOrderId: string | null; checklistItemId: string | null; storageKey: string; displayKey: string; thumbKey: string };
+type P = { id: string; organizationId: string; propertyId: string | null; unitId: string | null; workOrderId: string | null; checklistItemId: string | null; hvacUnitId: string | null; storageKey: string; displayKey: string; thumbKey: string };
 type L = { id: string; workOrderId: string; photoId: string; stage: string | null; caption: string | null };
 type W = { id: string; organizationId: string; propertyId: string };
+type H = { id: string; photoId: string; hvacUnitId: string; caption: string | null };
 
 function world() {
   const photos: P[] = [];
   const links: L[] = [];
   const workOrders: W[] = [{ id: "wo1", organizationId: "org", propertyId: "prop" }, { id: "wo2", organizationId: "org", propertyId: "prop" }, { id: "woX", organizationId: "other", propertyId: "prop" }];
+  const hvacLinks: H[] = [];
+  const hvacUnits: W[] = [{ id: "h1", organizationId: "org", propertyId: "prop" }, { id: "h2", organizationId: "org", propertyId: "prop" }, { id: "hX", organizationId: "other", propertyId: "prop" }];
   const deletedKeys: string[] = [];
   const storage = { delete: async (k: string) => void deletedKeys.push(k) } as unknown as StorageAdapter;
   let seq = 0;
   const addPhoto = (id: string, o: Partial<P> = {}) => {
-    photos.push({ id, organizationId: "org", propertyId: "prop", unitId: null, workOrderId: null, checklistItemId: null, storageKey: `${id}/original.jpg`, displayKey: `${id}/display.jpg`, thumbKey: `${id}/thumb.jpg`, ...o });
+    photos.push({ id, organizationId: "org", propertyId: "prop", unitId: null, workOrderId: null, checklistItemId: null, hvacUnitId: null, storageKey: `${id}/original.jpg`, displayKey: `${id}/display.jpg`, thumbKey: `${id}/thumb.jpg`, ...o });
   };
   const link = (workOrderId: string, photoId: string, stage: string | null = null) => links.push({ id: `l${++seq}`, workOrderId, photoId, stage, caption: null });
+  const hlink = (hvacUnitId: string, photoId: string) => hvacLinks.push({ id: `h${++seq}`, hvacUnitId, photoId, caption: null });
 
   const match = (row: Record<string, unknown>, where: Record<string, unknown> = {}): boolean =>
     Object.entries(where).every(([k, v]) => {
-      if (k === "workOrder" || k === "workOrderLinks") return true; // org check on the link's work order is done in the fake's findFirst
+      if (k === "workOrder" || k === "workOrderLinks" || k === "hvacUnit") return true; // org check on the link's work order is done in the fake's findFirst
       if (v === null) return row[k] == null;
       if (v && typeof v === "object" && "in" in v) return ((v as { in: unknown[] }).in).includes(row[k]);
       return row[k] === v;
     });
-  const withCount = (p: P) => ({ ...p, _count: { workOrderLinks: links.filter((l) => l.photoId === p.id).length } });
+  const withCount = (p: P) => ({ ...p, _count: { workOrderLinks: links.filter((l) => l.photoId === p.id).length, hvacLinks: hvacLinks.filter((l) => l.photoId === p.id).length } });
 
   const db = {
     photo: {
@@ -54,6 +61,7 @@ function world() {
         for (const g of gone) {
           photos.splice(photos.indexOf(g), 1);
           for (let i = links.length - 1; i >= 0; i--) if (links[i].photoId === g.id) links.splice(i, 1); // onDelete: Cascade
+          for (let i = hvacLinks.length - 1; i >= 0; i--) if (hvacLinks[i].photoId === g.id) hvacLinks.splice(i, 1);
         }
         return { count: gone.length };
       },
@@ -79,9 +87,31 @@ function world() {
         return { count };
       },
     },
+    hvacUnitPhoto: {
+      findMany: async ({ where }: { where?: Record<string, unknown> }) => hvacLinks.filter((l) => match(l, where)),
+      findFirst: async ({ where }: { where?: Record<string, unknown> }) => {
+        const org = (where?.hvacUnit as { organizationId?: string } | undefined)?.organizationId;
+        return hvacLinks.find((l) => match(l, where) && (!org || hvacUnits.find((w) => w.id === l.hvacUnitId)?.organizationId === org)) ?? null;
+      },
+      deleteMany: async ({ where }: { where: Record<string, unknown> }) => {
+        const gone = hvacLinks.filter((l) => match(l, where));
+        gone.forEach((g) => hvacLinks.splice(hvacLinks.indexOf(g), 1));
+        return { count: gone.length };
+      },
+      createMany: async ({ data }: { data: Omit<H, "id">[] }) => {
+        let count = 0;
+        for (const d of data) {
+          if (hvacLinks.some((l) => l.hvacUnitId === d.hvacUnitId && l.photoId === d.photoId)) continue;
+          hvacLinks.push({ id: `h${++seq}`, ...d, caption: d.caption ?? null });
+          count++;
+        }
+        return { count };
+      },
+    },
+    hvacUnit: { findFirst: async ({ where }: { where: Record<string, unknown> }) => hvacUnits.find((w) => match(w, where)) ?? null },
     workOrder: { findFirst: async ({ where }: { where: Record<string, unknown> }) => workOrders.find((w) => match(w, where)) ?? null },
   } as unknown as PhotoDb;
-  return { db, deps: { db, storage }, photos, links, deletedKeys, addPhoto, link };
+  return { db, deps: { db, storage }, photos, links, hvacLinks, deletedKeys, addPhoto, link, hlink };
 }
 const filesOf = (...ids: string[]) => ids.flatMap((id) => [`${id}/original.jpg`, `${id}/display.jpg`, `${id}/thumb.jpg`]).sort();
 
@@ -216,4 +246,87 @@ test("deleting a checklist: its photos are deleted unless a work order links the
   assert.deepEqual(w.deletedKeys.sort(), filesOf("plain"));
   assert.equal(w.links.length, 1);
   assert.deepEqual(await cleanupChecklistItemPhotos(w.deps, []), { deleted: 0, kept: 0 });
+});
+
+// ------------------------------------------------------------------ HVAC units
+test("deleting an HVAC unit: linked property/suite photos stay (rows + files); photos uploaded to the unit go", async () => {
+  const w = world();
+  w.addPhoto("propPhoto");
+  w.addPhoto("suitePhoto", { unitId: "u1" });
+  w.addPhoto("dataPlate", { hvacUnitId: "h1", unitId: "u1" });
+  w.hlink("h1", "propPhoto");
+  w.hlink("h1", "suitePhoto");
+  const r = await cleanupHvacUnitPhotos(w.deps, "h1");
+  assert.deepEqual(r, { linksRemoved: 2, deleted: 1, kept: 0 });
+  assert.deepEqual(w.photos.map((p) => p.id).sort(), ["propPhoto", "suitePhoto"]);
+  assert.deepEqual(w.deletedKeys.sort(), filesOf("dataPlate"));
+  assert.equal(w.hvacLinks.length, 0);
+});
+
+test("deleting an HVAC unit keeps an owned photo that a work order or another unit still links (released to the property/suite)", async () => {
+  const w = world();
+  w.addPhoto("viaWo", { hvacUnitId: "h1" });
+  w.addPhoto("viaUnit", { hvacUnitId: "h1" });
+  w.addPhoto("sole", { hvacUnitId: "h1" });
+  w.link("wo1", "viaWo", "BEFORE");
+  w.hlink("h2", "viaUnit");
+  const r = await cleanupHvacUnitPhotos(w.deps, "h1");
+  assert.deepEqual(r, { linksRemoved: 0, deleted: 1, kept: 2 });
+  assert.deepEqual(w.photos.map((p) => [p.id, p.hvacUnitId]).sort(), [["viaUnit", null], ["viaWo", null]]);
+  assert.deepEqual(w.deletedKeys.sort(), filesOf("sole"));
+  assert.equal(w.links.length, 1);
+  assert.equal(w.hvacLinks.length, 1);
+});
+
+test("a work order delete keeps a work-order-owned photo that an HVAC unit links", async () => {
+  const w = world();
+  w.addPhoto("wopic", { workOrderId: "wo1" });
+  w.hlink("h1", "wopic");
+  assert.deepEqual(await cleanupWorkOrderPhotos(w.deps, "wo1"), { linksRemoved: 0, deleted: 0, kept: 1 });
+  assert.equal(w.photos[0].workOrderId, null);
+  assert.deepEqual(w.deletedKeys, []);
+});
+
+test("a work order delete does not touch an HVAC unit's owned photos or links", async () => {
+  const w = world();
+  w.addPhoto("unitPic", { hvacUnitId: "h1" });
+  w.addPhoto("propPic");
+  w.link("wo1", "unitPic");
+  w.hlink("h2", "propPic");
+  await cleanupWorkOrderPhotos(w.deps, "wo1");
+  assert.deepEqual(w.photos.map((p) => [p.id, p.hvacUnitId]), [["unitPic", "h1"], ["propPic", null]]);
+  assert.equal(w.hvacLinks.length, 1);
+  assert.deepEqual(w.deletedKeys, []);
+});
+
+test("removePhotoFromHvacUnit: linked -> unlinked; owned alone -> deleted; owned + linked elsewhere -> released; strangers -> null", async () => {
+  const w = world();
+  w.addPhoto("linked");
+  w.addPhoto("direct", { hvacUnitId: "h1" });
+  w.addPhoto("shared", { hvacUnitId: "h1" });
+  w.hlink("h1", "linked");
+  w.link("wo1", "shared");
+  assert.equal(await removePhotoFromHvacUnit(w.deps, "org", "h1", "linked"), "unlinked");
+  assert.equal(await removePhotoFromHvacUnit(w.deps, "org", "h1", "direct"), "deleted");
+  assert.equal(await removePhotoFromHvacUnit(w.deps, "org", "h1", "shared"), "released");
+  assert.equal(await removePhotoFromHvacUnit(w.deps, "org", "h2", "shared"), null);
+  assert.equal(await removePhotoFromHvacUnit(w.deps, "other", "h1", "linked"), null);
+  assert.deepEqual(w.photos.map((p) => [p.id, p.hvacUnitId]).sort(), [["linked", null], ["shared", null]]);
+  assert.deepEqual(w.deletedKeys.sort(), filesOf("direct"));
+});
+
+test("linkPhotosToHvacUnit: property photos not owned by a work order or another unit; dedupes; copies nothing", async () => {
+  const w = world();
+  w.addPhoto("a");
+  w.addPhoto("b", { unitId: "u1" });
+  w.addPhoto("ownedByWo", { workOrderId: "wo1" });
+  w.addPhoto("ownedByUnit", { hvacUnitId: "h2" });
+  w.addPhoto("otherProp", { propertyId: "elsewhere" });
+  w.hlink("h1", "b");
+  const r = await linkPhotosToHvacUnit(w.db, { organizationId: "org", hvacUnitId: "h1", photoIds: ["a", "b", "ownedByWo", "ownedByUnit", "otherProp", "a"] });
+  assert.deepEqual(r, { linked: 1, skipped: 4 });
+  assert.deepEqual(w.hvacLinks.map((l) => [l.hvacUnitId, l.photoId]), [["h1", "b"], ["h1", "a"]]);
+  assert.equal(w.photos.length, 5);
+  assert.deepEqual(await linkPhotosToHvacUnit(w.db, { organizationId: "org", hvacUnitId: "hX", photoIds: ["a"] }), { error: "HVAC unit not found" });
+  assert.deepEqual(await linkPhotosToHvacUnit(w.db, { organizationId: "org", hvacUnitId: "h1", photoIds: [] }), { error: "Pick at least one photo" });
 });

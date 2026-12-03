@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { PhotoView } from "@/lib/photos/queries";
-import { linkExistingPhotos } from "@/app/(dashboard)/photos/actions";
+import { linkExistingPhotos, linkExistingPhotosToHvac } from "@/app/(dashboard)/photos/actions";
 import { cn } from "@/lib/utils";
 
 const groupOf = (p: PhotoView) => (p.label.startsWith("Checklist:") ? "Checklist photos" : p.label.startsWith("Suite") ? p.label : "Property photos");
@@ -12,7 +12,9 @@ const groupOf = (p: PhotoView) => (p.label.startsWith("Checklist:") ? "Checklist
  * "Add from existing photos": pick photos already stored under this property, its units or its checklists and link
  * them to the work order. Nothing is uploaded or copied; the photos keep their original owner.
  */
-export default function ExistingPhotoPicker({ workOrderId, photos }: { workOrderId: string; photos: PhotoView[] }) {
+export default function ExistingPhotoPicker({ workOrderId, hvacUnitId, photos }: { workOrderId?: string; hvacUnitId?: string; photos: PhotoView[] }) {
+  const hvac = !!hvacUnitId;
+  const what = hvac ? "unit" : "work order";
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -29,7 +31,7 @@ export default function ExistingPhotoPicker({ workOrderId, photos }: { workOrder
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
   const submit = () =>
     start(async () => {
-      const r = await linkExistingPhotos(workOrderId, [...picked], stage || null);
+      const r = hvacUnitId ? await linkExistingPhotosToHvac(hvacUnitId, [...picked]) : await linkExistingPhotos(workOrderId!, [...picked], stage || null);
       if (!r.ok) return setMsg({ ok: false, text: r.error });
       setMsg({ ok: true, text: r.message });
       setPicked(new Set());
@@ -45,8 +47,8 @@ export default function ExistingPhotoPicker({ workOrderId, photos }: { workOrder
       {open && (
         <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
           <p className="mb-3 text-xs text-gray-600">
-            Photos stored under this property and its suites. Linking shows them here <strong>without copying or moving them</strong>: they stay where they are, and
-            deleting this work order never deletes them.
+            Photos stored under this property, its suites and its checklists. Linking shows them here <strong>without copying or moving them</strong>: they stay where they are, and
+            deleting this {what} never deletes them.
           </p>
           {photos.length === 0 ? (
             <p className="text-sm text-gray-500" data-testid="picker-empty">No other photos on this property yet (or they are all linked already).</p>
@@ -70,7 +72,7 @@ export default function ExistingPhotoPicker({ workOrderId, photos }: { workOrder
             </div>
           )}
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-sm text-gray-700">
+            {!hvac && <label className="flex items-center gap-2 text-sm text-gray-700">
               Phase
               <select value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Phase for linked photos" data-testid="picker-stage" className="rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm">
                 <option value="">None</option>
@@ -78,9 +80,9 @@ export default function ExistingPhotoPicker({ workOrderId, photos }: { workOrder
                 <option value="DURING">During</option>
                 <option value="AFTER">After</option>
               </select>
-            </label>
+            </label>}
             <button type="button" onClick={submit} disabled={pending || picked.size === 0} data-testid="picker-submit" className="rounded-md bg-gray-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-40">
-              {pending ? "Linking…" : `Link ${picked.size || ""} photo${picked.size === 1 ? "" : "s"} to work order`.replace("  ", " ")}
+              {pending ? "Linking…" : `Link ${picked.size || ""} photo${picked.size === 1 ? "" : "s"} to ${what}`.replace("  ", " ")}
             </button>
             {msg && <span className={cn("text-sm", msg.ok ? "text-green-700" : "text-red-600")} data-testid="picker-msg">{msg.text}</span>}
           </div>

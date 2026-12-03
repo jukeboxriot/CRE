@@ -15,6 +15,7 @@ export type PhotoTarget = {
   workOrderId?: string | null;
   checklistItemId?: string | null;
   assetId?: string | null;
+  hvacUnitId?: string | null;
 };
 
 export type NewPhoto = {
@@ -67,6 +68,7 @@ export async function createPhoto({ db, storage }: PhotoDeps, input: NewPhoto) {
         workOrderId: input.target.workOrderId ?? undefined,
         checklistItemId: input.target.checklistItemId ?? undefined,
         assetId: input.target.assetId ?? undefined,
+        hvacUnitId: input.target.hvacUnitId ?? undefined,
       },
     });
     if (lat !== undefined && lng !== undefined) {

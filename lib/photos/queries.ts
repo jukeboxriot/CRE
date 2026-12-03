@@ -16,19 +16,22 @@ export type PhotoView = {
   label: string;
   href: string | null;
   checklistItemId: string | null;
-  /** Work orders that show this photo via a link (so deleting the photo would remove it from them too). */
-  usedOn: { id: string; title: string }[];
-  /** Only in a work order gallery: how this photo got there. */
-  onWorkOrder?: {
-    workOrderId: string;
-    /** "linked": owned by a property/unit/checklist item and shown here by reference. "owned": uploaded to this work order. */
+  /** Work orders / HVAC units that show this photo via a link (so deleting the photo would remove it from them too). */
+  usedOn: UsedOn[];
+  /** Only in a work order or HVAC unit gallery: how this photo got there. */
+  onParent?: {
+    kind: "workOrder" | "hvac";
+    parentId: string;
+    /** "linked": owned by a property/suite/checklist item and shown here by reference. "owned": uploaded straight to this parent. */
     mode: "linked" | "owned";
     /** The photo's own caption (a linked photo's caption here is an override of it). */
     baseCaption: string | null;
-    /** Other work orders linking the photo (relevant to "owned" photos). */
+    /** Other places linking the photo (relevant to "owned" photos). */
     usedElsewhere: number;
   };
 };
+
+export type UsedOn = { kind: "workOrder" | "hvac"; id: string; title: string; href: string };
 
 /** Photos matching `where` (already org-scoped by the caller), oldest first, with context labels and EXIF GPS. */
 export async function loadPhotoViews(where: Prisma.PhotoWhereInput, opts: { take?: number; newestFirst?: boolean } = {}): Promise<PhotoView[]> {
@@ -48,8 +51,10 @@ export async function loadPhotoViews(where: Prisma.PhotoWhereInput, opts: { take
       checklistItemId: true,
       unit: { select: { unitNumber: true } },
       workOrder: { select: { id: true, title: true } },
+      hvacUnit: { select: { id: true, tag: true, propertyId: true } },
       checklistItem: { select: { description: true, checklist: { select: { id: true, name: true } } } },
       workOrderLinks: { select: { workOrder: { select: { id: true, title: true } } } },
+      hvacLinks: { select: { hvacUnit: { select: { id: true, tag: true, propertyId: true } } } },
     },
   });
   if (!rows.length) return [];
@@ -63,6 +68,9 @@ export async function loadPhotoViews(where: Prisma.PhotoWhereInput, opts: { take
     if (r.checklistItem) {
       label = `Checklist: ${r.checklistItem.checklist.name} — ${r.checklistItem.description}`;
       href = `/checklists/${r.checklistItem.checklist.id}`;
+    } else if (r.hvacUnit) {
+      label = `HVAC unit: ${r.hvacUnit.tag}`;
+      href = `/properties/${r.hvacUnit.propertyId}/hvac/${r.hvacUnit.id}`;
     } else if (r.workOrder) {
       label = `Work order: ${r.workOrder.title}`;
       href = `/work-orders/${r.workOrder.id}`;
@@ -81,7 +89,10 @@ export async function loadPhotoViews(where: Prisma.PhotoWhereInput, opts: { take
       label,
       href,
       checklistItemId: r.checklistItemId,
-      usedOn: r.workOrderLinks.map((l) => l.workOrder),
+      usedOn: [
+        ...r.workOrderLinks.map((l): UsedOn => ({ kind: "workOrder", id: l.workOrder.id, title: l.workOrder.title, href: `/work-orders/${l.workOrder.id}` })),
+        ...r.hvacLinks.map((l): UsedOn => ({ kind: "hvac", id: l.hvacUnit.id, title: `HVAC ${l.hvacUnit.tag}`, href: `/properties/${l.hvacUnit.propertyId}/hvac/${l.hvacUnit.id}` })),
+      ],
     };
   });
 }
@@ -99,14 +110,25 @@ export async function loadWorkOrderPhotoViews(organizationId: string, workOrderI
   const byPhoto = new Map(links.map((l) => [l.photoId, l]));
   return views.map((v) => {
     const link = byPhoto.get(v.id);
-    const others = v.usedOn.filter((w) => w.id !== workOrderId);
-    if (!link) return { ...v, usedOn: others, onWorkOrder: { workOrderId, mode: "owned", baseCaption: v.caption, usedElsewhere: others.length } };
-    return {
-      ...v,
-      caption: link.caption ?? v.caption,
-      stage: link.stage,
-      usedOn: others,
-      onWorkOrder: { workOrderId, mode: "linked", baseCaption: v.caption, usedElsewhere: others.length },
-    };
+    const others = v.usedOn.filter((w) => !(w.kind === "workOrder" && w.id === workOrderId));
+    const base = { kind: "workOrder" as const, parentId: workOrderId, baseCaption: v.caption, usedElsewhere: others.length };
+    if (!link) return { ...v, usedOn: others, onParent: { ...base, mode: "owned" as const } };
+    return { ...v, caption: link.caption ?? v.caption, stage: link.stage, usedOn: others, onParent: { ...base, mode: "linked" as const } };
+  });
+}
+
+/** Everything in an HVAC unit's gallery: photos uploaded to it plus linked property / suite photos (caption override per link). */
+export async function loadHvacPhotoViews(organizationId: string, hvacUnitId: string): Promise<PhotoView[]> {
+  const [views, links] = await Promise.all([
+    loadPhotoViews({ organizationId, OR: [{ hvacUnitId }, { hvacLinks: { some: { hvacUnitId } } }] }, { newestFirst: true }),
+    prisma.hvacUnitPhoto.findMany({ where: { hvacUnitId }, select: { photoId: true, caption: true } }),
+  ]);
+  const byPhoto = new Map(links.map((l) => [l.photoId, l]));
+  return views.map((v) => {
+    const link = byPhoto.get(v.id);
+    const others = v.usedOn.filter((w) => !(w.kind === "hvac" && w.id === hvacUnitId));
+    const base = { kind: "hvac" as const, parentId: hvacUnitId, baseCaption: v.caption, usedElsewhere: others.length };
+    if (!link) return { ...v, usedOn: others, onParent: { ...base, mode: "owned" as const } };
+    return { ...v, caption: link.caption ?? v.caption, usedOn: others, onParent: { ...base, mode: "linked" as const } };
   });
 }

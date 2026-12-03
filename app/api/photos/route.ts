@@ -13,7 +13,7 @@ export const runtime = "nodejs";
 
 const str = (v: FormDataEntryValue | null) => (typeof v === "string" && v.trim() ? v.trim() : null);
 
-/** POST multipart/form-data: file + (propertyId | unitId | workOrderId | checklistItemId) [+ stage, caption, tags]. One image per request. */
+/** POST multipart/form-data: file + (propertyId | unitId | workOrderId | checklistItemId | hvacUnitId) [+ stage, caption, tags]. One image per request. */
 export async function POST(req: Request) {
   let fd: FormData;
   try {
@@ -31,6 +31,7 @@ export async function POST(req: Request) {
     unitId: str(fd.get("unitId")),
     workOrderId: str(fd.get("workOrderId")),
     checklistItemId: str(fd.get("checklistItemId")),
+    hvacUnitId: str(fd.get("hvacUnitId")),
   });
   if ("error" in target) return NextResponse.json({ error: target.error }, { status: 404 });
 

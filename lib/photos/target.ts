@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import type { PhotoTarget } from "./service";
 
-export type TargetInput = { propertyId?: string | null; unitId?: string | null; workOrderId?: string | null; checklistItemId?: string | null };
+export type TargetInput = { propertyId?: string | null; unitId?: string | null; workOrderId?: string | null; checklistItemId?: string | null; hvacUnitId?: string | null };
 
 /**
  * Work out (and org-check) where a photo belongs. The most specific id wins and fills in the rest:
@@ -16,6 +16,11 @@ export async function resolvePhotoTarget(db: PrismaClient, organizationId: strin
     });
     if (!item) return { error: "Checklist item not found" };
     return { ...t, checklistItemId: item.id, propertyId: item.checklist.propertyId, unitId: item.checklist.unitId };
+  }
+  if (input.hvacUnitId) {
+    const h = await db.hvacUnit.findFirst({ where: { id: input.hvacUnitId, organizationId }, select: { id: true, propertyId: true, unitId: true } });
+    if (!h) return { error: "HVAC unit not found" };
+    return { ...t, hvacUnitId: h.id, propertyId: h.propertyId, unitId: h.unitId };
   }
   if (input.workOrderId) {
     const wo = await db.workOrder.findFirst({ where: { id: input.workOrderId, organizationId }, select: { id: true, propertyId: true, unitId: true } });
