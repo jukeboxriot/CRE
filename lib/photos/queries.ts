@@ -16,6 +16,18 @@ export type PhotoView = {
   label: string;
   href: string | null;
   checklistItemId: string | null;
+  /** Work orders that show this photo via a link (so deleting the photo would remove it from them too). */
+  usedOn: { id: string; title: string }[];
+  /** Only in a work order gallery: how this photo got there. */
+  onWorkOrder?: {
+    workOrderId: string;
+    /** "linked": owned by a property/unit/checklist item and shown here by reference. "owned": uploaded to this work order. */
+    mode: "linked" | "owned";
+    /** The photo's own caption (a linked photo's caption here is an override of it). */
+    baseCaption: string | null;
+    /** Other work orders linking the photo (relevant to "owned" photos). */
+    usedElsewhere: number;
+  };
 };
 
 /** Photos matching `where` (already org-scoped by the caller), oldest first, with context labels and EXIF GPS. */
@@ -37,6 +49,7 @@ export async function loadPhotoViews(where: Prisma.PhotoWhereInput, opts: { take
       unit: { select: { unitNumber: true } },
       workOrder: { select: { id: true, title: true } },
       checklistItem: { select: { description: true, checklist: { select: { id: true, name: true } } } },
+      workOrderLinks: { select: { workOrder: { select: { id: true, title: true } } } },
     },
   });
   if (!rows.length) return [];
@@ -68,7 +81,32 @@ export async function loadPhotoViews(where: Prisma.PhotoWhereInput, opts: { take
       label,
       href,
       checklistItemId: r.checklistItemId,
+      usedOn: r.workOrderLinks.map((l) => l.workOrder),
     };
   });
 }
 
+
+/**
+ * Everything shown in a work order's gallery: photos uploaded to it (owned) plus photos linked from elsewhere.
+ * For linked photos the stage and caption are the link's (per work order), falling back to the photo's own caption.
+ */
+export async function loadWorkOrderPhotoViews(organizationId: string, workOrderId: string): Promise<PhotoView[]> {
+  const [views, links] = await Promise.all([
+    loadPhotoViews({ organizationId, OR: [{ workOrderId }, { workOrderLinks: { some: { workOrderId } } }] }),
+    prisma.workOrderPhoto.findMany({ where: { workOrderId }, select: { photoId: true, stage: true, caption: true } }),
+  ]);
+  const byPhoto = new Map(links.map((l) => [l.photoId, l]));
+  return views.map((v) => {
+    const link = byPhoto.get(v.id);
+    const others = v.usedOn.filter((w) => w.id !== workOrderId);
+    if (!link) return { ...v, usedOn: others, onWorkOrder: { workOrderId, mode: "owned", baseCaption: v.caption, usedElsewhere: others.length } };
+    return {
+      ...v,
+      caption: link.caption ?? v.caption,
+      stage: link.stage,
+      usedOn: others,
+      onWorkOrder: { workOrderId, mode: "linked", baseCaption: v.caption, usedElsewhere: others.length },
+    };
+  });
+}

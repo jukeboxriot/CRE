@@ -7,7 +7,7 @@ import type { ZodTypeAny, z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, getOrganization } from "@/lib/org";
 import { getStorage } from "@/lib/storage";
-import { deletePhotosByWhere } from "@/lib/photos/service";
+import { cleanupChecklistItemPhotos } from "@/lib/photos/ownership";
 import { itemAnswerSchema, startChecklistSchema, templateSchema } from "@/lib/validation";
 import { completionBlockers, isAnswered, type ItemState, type ItemType } from "@/lib/checklists";
 import type { FormState } from "@/components/form";
@@ -219,9 +219,8 @@ export async function reopenChecklist(id: string, _prev: FormState, _fd: FormDat
 export async function deleteChecklist(id: string, _prev: FormState, _fd: FormData): Promise<FormState> {
   if (!(await ownedChecklist(id))) return { error: "Checklist not found." };
   const itemIds = (await prisma.checklistItem.findMany({ where: { checklistId: id }, select: { id: true } })).map((i) => i.id);
-  // Photos that were also attached to a spawned work order live on there; the rest are deleted with the checklist.
-  await prisma.photo.updateMany({ where: { checklistItemId: { in: itemIds }, workOrderId: { not: null } }, data: { checklistItemId: null } });
-  await deletePhotosByWhere({ db: prisma, storage: getStorage() }, { checklistItemId: { in: itemIds } });
+  // The checklist's own photos are deleted with it, except any that a work order still links: those are kept (under the property/unit).
+  await cleanupChecklistItemPhotos({ db: prisma, storage: getStorage() }, itemIds);
   await prisma.checklist.delete({ where: { id } }); // items cascade
   refresh();
   redirect("/checklists");

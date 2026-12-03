@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser, getOrganization } from "@/lib/org";
 import { getStorage } from "@/lib/storage";
 import { createPhoto } from "@/lib/photos/service";
+import { autoLinkItemPhoto } from "@/lib/photos/ownership";
 import { MAX_UPLOAD_BYTES, UnsupportedImageError } from "@/lib/photos/image";
 import { resolvePhotoTarget } from "@/lib/photos/target";
 import { PHOTO_STAGES } from "@/lib/validation";
@@ -49,6 +50,7 @@ export async function POST(req: Request) {
         uploadedById: user.id,
       },
     );
+    if (target.checklistItemId) await autoLinkItemPhoto(prisma, photo.id, target.checklistItemId);
     revalidatePath("/", "layout");
     return NextResponse.json({ id: photo.id, takenAt: photo.takenAt, lat: photo.lat, lng: photo.lng, name: file.name }, { status: 201 });
   } catch (e) {

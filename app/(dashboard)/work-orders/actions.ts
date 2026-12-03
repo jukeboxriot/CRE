@@ -9,7 +9,7 @@ import { setWorkOrderPin } from "@/lib/location";
 import { bidSchema, noteSchema, workOrderSchema } from "@/lib/validation";
 import { STATUS_LABEL, TRANSITIONS, type WoStatus } from "@/lib/work-orders";
 import { getStorage } from "@/lib/storage";
-import { deletePhotosByWhere } from "@/lib/photos/service";
+import { cleanupWorkOrderPhotos, linkItemPhotosToWorkOrder } from "@/lib/photos/ownership";
 import type { FormState } from "@/components/form";
 
 function raw(fd: FormData): Record<string, string> {
@@ -74,17 +74,17 @@ export async function createWorkOrder(_prev: FormState, fd: FormData): Promise<F
   redirect(`/work-orders/${wo.id}`);
 }
 
-/** A work order created from a failed checklist item: link it back and carry the item's photos over as "before" photos. */
+/** A work order created from a failed checklist item: link it back and link the item's photos as "before" photos (no copy, no move). */
 async function linkChecklistItem(workOrderId: string, itemId: string, organizationId: string, userId: string) {
   const item = await prisma.checklistItem.findFirst({
     where: { id: itemId, workOrderId: null, checklist: { organizationId } },
     select: { id: true, description: true, checklist: { select: { id: true, name: true } } },
   });
   if (!item) return;
+  // The item's photos are LINKED as "before" photos; they stay owned by the checklist item.
+  await linkItemPhotosToWorkOrder(prisma, item.id, workOrderId, "BEFORE");
   await prisma.$transaction([
     prisma.checklistItem.update({ where: { id: item.id }, data: { workOrderId } }),
-    prisma.photo.updateMany({ where: { checklistItemId: item.id, stage: null }, data: { stage: "BEFORE" } }),
-    prisma.photo.updateMany({ where: { checklistItemId: item.id }, data: { workOrderId } }),
     prisma.workOrderEvent.create({
       data: { workOrderId, type: "NOTE", message: `Created from checklist "${item.checklist.name}", item: ${item.description}`, createdById: userId },
     }),
@@ -121,6 +121,11 @@ export async function updateWorkOrder(id: string, _prev: FormState, fd: FormData
     },
   });
   await setWorkOrderPin(id, lat !== undefined && lng !== undefined ? { lat, lng } : null);
+  if (existing.propertyId !== d.propertyId) {
+    // Moved to another property: linked photos from the old property no longer apply; photos uploaded to this work order follow it.
+    await prisma.workOrderPhoto.deleteMany({ where: { workOrderId: id, photo: { propertyId: { not: d.propertyId } } } });
+    await prisma.photo.updateMany({ where: { workOrderId: id }, data: { propertyId: d.propertyId, unitId: d.unitId ?? null } });
+  }
   if (existing.status !== d.status) {
     await prisma.workOrderEvent.create({
       data: {
@@ -142,9 +147,9 @@ export async function updateWorkOrder(id: string, _prev: FormState, fd: FormData
 
 export async function deleteWorkOrder(id: string, _prev: FormState, _fd: FormData): Promise<FormState> {
   if (!(await ownedWorkOrder(id))) return { error: "Work order not found." };
-  // Photos taken on the work order go with it (files included); photos that also belong to a checklist item are only detached.
-  await prisma.photo.updateMany({ where: { workOrderId: id, checklistItemId: { not: null } }, data: { workOrderId: null } });
-  await deletePhotosByWhere({ db: prisma, storage: getStorage() }, { workOrderId: id });
+  // Photos linked from a property / unit / checklist item only lose their link; photos uploaded straight to this
+  // work order are deleted (files too) unless another work order still links them.
+  await cleanupWorkOrderPhotos({ db: prisma, storage: getStorage() }, id);
   await prisma.$transaction([
     prisma.workOrderEvent.deleteMany({ where: { workOrderId: id } }),
     prisma.bid.deleteMany({ where: { workOrderId: id } }),

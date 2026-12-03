@@ -79,7 +79,11 @@ export async function createPhoto({ db, storage }: PhotoDeps, input: NewPhoto) {
   }
 }
 
-/** Delete the stored files for these photos, then the rows. */
+/**
+ * Delete photos matching `where` outright: stored files, renditions and rows (links cascade).
+ * Use the ownership helpers (cleanupWorkOrderPhotos etc.) when the photos' owner is being deleted,
+ * so photos still linked from a work order are kept.
+ */
 export async function deletePhotosByWhere({ db, storage }: PhotoDeps, where: Prisma.PhotoWhereInput) {
   const photos = await db.photo.findMany({ where, select: { id: true, storageKey: true, displayKey: true, thumbKey: true } });
   for (const p of photos) {

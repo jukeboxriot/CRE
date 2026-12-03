@@ -5,17 +5,17 @@ export type TargetInput = { propertyId?: string | null; unitId?: string | null; 
 
 /**
  * Work out (and org-check) where a photo belongs. The most specific id wins and fills in the rest:
- * checklist item -> its checklist's property/unit/work order; work order -> property/unit; unit -> property.
+ * checklist item -> its checklist's property/unit (a work order raised from the item gets the photo as a link, see autoLinkItemPhoto); work order -> property/unit; unit -> property.
  */
 export async function resolvePhotoTarget(db: PrismaClient, organizationId: string, input: TargetInput): Promise<PhotoTarget | { error: string }> {
   const t: PhotoTarget = { organizationId };
   if (input.checklistItemId) {
     const item = await db.checklistItem.findFirst({
       where: { id: input.checklistItemId, checklist: { organizationId } },
-      select: { id: true, workOrderId: true, checklist: { select: { propertyId: true, unitId: true, workOrderId: true } } },
+      select: { id: true, checklist: { select: { propertyId: true, unitId: true } } },
     });
     if (!item) return { error: "Checklist item not found" };
-    return { ...t, checklistItemId: item.id, propertyId: item.checklist.propertyId, unitId: item.checklist.unitId, workOrderId: item.workOrderId ?? item.checklist.workOrderId };
+    return { ...t, checklistItemId: item.id, propertyId: item.checklist.propertyId, unitId: item.checklist.unitId };
   }
   if (input.workOrderId) {
     const wo = await db.workOrder.findFirst({ where: { id: input.workOrderId, organizationId }, select: { id: true, propertyId: true, unitId: true } });
