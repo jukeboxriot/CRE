@@ -12,6 +12,7 @@ import { Badge, Card, PageHeader, Stat, btnPrimary, btnSecondary, linkCls } from
 import { DeleteButton } from "@/components/form";
 import { RecoveryPanel } from "@/components/properties/ChargeBreakdown";
 import { OPEN_STATUSES, sortByUrgency } from "@/lib/work-orders";
+import PhotoSection from "@/components/photos/PhotoSection";
 import { OpenWorkOrdersTable } from "@/components/work-orders/OpenWorkOrdersTable";
 import { deleteLease, deleteProperty, deleteUnit } from "../actions";
 
@@ -92,6 +93,16 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
         </div>
         {openWorkOrders.length === 0 ? <p className="text-sm text-gray-500">No open work orders.</p> : <OpenWorkOrdersTable rows={openWorkOrders} />}
       </Card>
+
+      <PhotoSection
+        title="Photos"
+        where={{ organizationId: org.id, propertyId: id }}
+        target={{ propertyId: id }}
+        units={property.units.map((u) => ({ id: u.id, label: `Suite ${u.unitNumber}${u.name ? ` · ${u.name}` : ""}` }))}
+        newestFirst
+        showStage
+        emptyText="No photos yet. Drop some below to document the property."
+      />
 
       <div className="mt-8 mb-3 flex items-center justify-between">
         <h2 className="text-xl font-semibold">Units &amp; leases</h2>

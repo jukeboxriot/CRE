@@ -1,0 +1,45 @@
+import type { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { loadPhotoViews } from "@/lib/photos/queries";
+import { Card } from "@/components/ui";
+import PhotoGallery from "./PhotoGallery";
+import PhotoUploader from "./PhotoUploader";
+
+const LIMIT = 60;
+
+/** Gallery + uploader card. Server component: loads photos, hands serialisable views to the client gallery. */
+export default async function PhotoSection({
+  title = "Photos",
+  where,
+  target,
+  units,
+  groupByStage,
+  showStage,
+  newestFirst,
+  emptyText,
+  testId,
+}: {
+  title?: string;
+  where: Prisma.PhotoWhereInput;
+  target: { propertyId?: string; unitId?: string; workOrderId?: string; checklistItemId?: string };
+  units?: { id: string; label: string }[];
+  groupByStage?: boolean;
+  showStage?: boolean;
+  newestFirst?: boolean;
+  emptyText?: string;
+  testId?: string;
+}) {
+  const [photos, total] = await Promise.all([loadPhotoViews(where, { take: LIMIT, newestFirst }), prisma.photo.count({ where })]);
+  return (
+    <Card className="mt-6" >
+      <div className="mb-3 flex items-baseline justify-between">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        <span className="text-sm text-gray-500">{total} photo{total === 1 ? "" : "s"}{total > LIMIT ? ` · showing newest ${LIMIT}` : ""}</span>
+      </div>
+      <PhotoGallery photos={photos} groupByStage={groupByStage} emptyText={emptyText} testId={testId} />
+      <div className="mt-4">
+        <PhotoUploader target={target} units={units} showStage={showStage} />
+      </div>
+    </Card>
+  );
+}

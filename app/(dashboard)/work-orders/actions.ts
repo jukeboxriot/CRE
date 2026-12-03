@@ -8,6 +8,8 @@ import { getCurrentUser, getOrganization } from "@/lib/org";
 import { setWorkOrderPin } from "@/lib/location";
 import { bidSchema, noteSchema, workOrderSchema } from "@/lib/validation";
 import { STATUS_LABEL, TRANSITIONS, type WoStatus } from "@/lib/work-orders";
+import { getStorage } from "@/lib/storage";
+import { deletePhotosByWhere } from "@/lib/photos/service";
 import type { FormState } from "@/components/form";
 
 function raw(fd: FormData): Record<string, string> {
@@ -121,8 +123,9 @@ export async function updateWorkOrder(id: string, _prev: FormState, fd: FormData
 
 export async function deleteWorkOrder(id: string, _prev: FormState, _fd: FormData): Promise<FormState> {
   if (!(await ownedWorkOrder(id))) return { error: "Work order not found." };
-  const photos = await prisma.photo.count({ where: { workOrderId: id } });
-  if (photos) return { error: `Can't delete: this work order has ${photos} photo(s). Remove them first.` };
+  // Photos taken on the work order go with it (files included); photos that also belong to a checklist item are only detached.
+  await prisma.photo.updateMany({ where: { workOrderId: id, checklistItemId: { not: null } }, data: { workOrderId: null } });
+  await deletePhotosByWhere({ db: prisma, storage: getStorage() }, { workOrderId: id });
   await prisma.$transaction([
     prisma.workOrderEvent.deleteMany({ where: { workOrderId: id } }),
     prisma.bid.deleteMany({ where: { workOrderId: id } }),

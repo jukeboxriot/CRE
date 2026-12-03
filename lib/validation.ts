@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { parseCriticalDates } from "@/lib/critical-dates";
+import { CHECKLIST_TYPES, ITEM_TYPES } from "@/lib/checklists";
 
 export const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
 
@@ -167,3 +168,62 @@ export const vendorSchema = z.object({
 });
 
 export type WorkOrderInput = z.infer<typeof workOrderSchema>;
+
+// ------------------------------------------------------------ photos
+export const PHOTO_STAGES = ["BEFORE", "DURING", "AFTER"] as const;
+
+export const photoMetaSchema = z.object({
+  caption: z.preprocess((v) => (typeof v === "string" ? v.trim() : v), z.string().max(500).optional().transform((v) => v || null)),
+  tags: z.string().max(600).optional(),
+  stage: z.preprocess(blank, z.enum(PHOTO_STAGES).nullable().optional()).transform((v) => v ?? null),
+});
+
+// ------------------------------------------------------------ checklists
+const parseJsonField = (v: unknown) => {
+  if (typeof v !== "string") return v;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return undefined;
+  }
+};
+
+export const templateItemSchema = z
+  .object({
+    description: reqStr("Item text", 300),
+    itemType: z.enum(ITEM_TYPES as [string, ...string[]]),
+    requiresPhoto: z.boolean().default(false),
+    numberUnit: z.preprocess(blank, z.string().trim().max(20).optional()),
+    numberMin: z.preprocess(blank, z.coerce.number().min(-1e9).max(1e9).optional()),
+    numberMax: z.preprocess(blank, z.coerce.number().min(-1e9).max(1e9).optional()),
+  })
+  .superRefine((v, ctx) => {
+    if (v.numberMin !== undefined && v.numberMax !== undefined && v.numberMin > v.numberMax) {
+      ctx.addIssue({ code: "custom", path: ["numberMax"], message: "Max must be at least the min" });
+    }
+  });
+
+export const templateSchema = z.object({
+  name: reqStr("Name"),
+  description: optStr(1000),
+  type: z.enum(CHECKLIST_TYPES, { errorMap: () => ({ message: "Choose a type" }) }),
+  items: z.preprocess(
+    parseJsonField,
+    z.array(templateItemSchema, { invalid_type_error: "Add at least one item", required_error: "Add at least one item" }).min(1, "Add at least one item").max(100, "Too many items (100 max)"),
+  ),
+});
+
+export const startChecklistSchema = z.object({
+  templateId: reqStr("Template", 100),
+  propertyId: reqStr("Property", 100),
+  unitId: z.preprocess(blank, z.string().max(100).optional()),
+  workOrderId: z.preprocess(blank, z.string().max(100).optional()),
+  name: optStr(200),
+});
+
+export const itemAnswerSchema = z.object({
+  status: z.preprocess(blank, z.enum(["pass", "fail", "na"]).optional()),
+  textValue: optStr(2000),
+  numberValue: z.preprocess(blank, z.coerce.number({ invalid_type_error: "Enter a number" }).min(-1e9).max(1e9).optional()),
+  notes: optStr(2000),
+});

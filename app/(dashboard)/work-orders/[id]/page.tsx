@@ -14,6 +14,7 @@ import {
   type WoPriority,
   type WoStatus,
 } from "@/lib/work-orders";
+import PhotoSection from "@/components/photos/PhotoSection";
 import { Map as PinMap } from "@/components/maps/Map";
 import { OverdueBadge, PriorityBadge, StatusBadge } from "@/components/work-orders/badges";
 import { ActionButton, DeleteButton, Field, Form, SelectField, SubmitButton, TextAreaField } from "@/components/form";
@@ -188,6 +189,16 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
           )}
         </Card>
       </div>
+
+      <PhotoSection
+        title="Photos"
+        where={{ organizationId: org.id, workOrderId: id }}
+        target={{ workOrderId: id }}
+        groupByStage
+        showStage
+        emptyText="No photos yet. Add before / after photos below."
+        testId="wo-photo-grid"
+      />
 
       {/* Bids */}
       <Card className="mt-6">
