@@ -1,3 +1,6 @@
+-- Required by the geometry(Point, 4326) columns below (Property.location, Asset.location, Photo.geotag, WorkOrder.locationPin).
+CREATE EXTENSION IF NOT EXISTS postgis;
+
 -- CreateEnum
 CREATE TYPE "WorkOrderStatus" AS ENUM ('DRAFT', 'OPEN', 'PENDING_VENDOR', 'BID_REQUESTED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED');
 
