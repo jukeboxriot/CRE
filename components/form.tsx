@@ -36,7 +36,11 @@ export function Form({ action, children, className }: { action: FormAction; chil
   );
 }
 
-function useField(name: string) {
+export function useFormValues() {
+  return useContext(FormCtx)?.values;
+}
+
+export function useFormField(name: string) {
   const state = useContext(FormCtx);
   return {
     error: state?.fieldErrors?.[name]?.[0],
@@ -79,7 +83,7 @@ export function Field({
   step?: string;
   min?: number;
 }) {
-  const { error, echoed } = useField(name);
+  const { error, echoed } = useFormField(name);
   return (
     <Wrap label={label + (required ? " *" : "")} name={name} error={error} hint={hint}>
       <input
@@ -111,7 +115,7 @@ export function SelectField({
   required?: boolean;
   placeholder?: string;
 }) {
-  const { error, echoed } = useField(name);
+  const { error, echoed } = useFormField(name);
   return (
     <Wrap label={label + (required ? " *" : "")} name={name} error={error}>
       <select
@@ -138,6 +142,7 @@ export function TextAreaField({
   rows = 4,
   hint,
   placeholder,
+  mono = true,
 }: {
   label: string;
   name: string;
@@ -145,8 +150,9 @@ export function TextAreaField({
   rows?: number;
   hint?: string;
   placeholder?: string;
+  mono?: boolean;
 }) {
-  const { error, echoed } = useField(name);
+  const { error, echoed } = useFormField(name);
   return (
     <Wrap label={label} name={name} error={error} hint={hint}>
       <textarea
@@ -156,14 +162,14 @@ export function TextAreaField({
         rows={rows}
         placeholder={placeholder}
         defaultValue={echoed ?? defaultValue ?? ""}
-        className={cn(inputCls, "font-mono", error && "border-red-400")}
+        className={cn(inputCls, mono && "font-mono", error && "border-red-400")}
       />
     </Wrap>
   );
 }
 
 export function CheckboxField({ label, name, defaultChecked, hint }: { label: string; name: string; defaultChecked?: boolean; hint?: string }) {
-  const { hasEcho, echoed } = useField(name);
+  const { hasEcho, echoed } = useFormField(name);
   return (
     <div>
       <label className="flex items-center gap-2 text-sm font-medium text-gray-700">

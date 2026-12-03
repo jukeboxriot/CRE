@@ -1,0 +1,270 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import { getOrganization } from "@/lib/org";
+import { getWorkOrderPin } from "@/lib/location";
+import { fmtDate, money } from "@/lib/format";
+import {
+  PRIORITY_COLOR,
+  PRIORITY_LABEL,
+  STATUS_LABEL,
+  TRANSITIONS,
+  isOpenStatus,
+  isOverdue,
+  type WoPriority,
+  type WoStatus,
+} from "@/lib/work-orders";
+import { Map as PinMap } from "@/components/maps/Map";
+import { OverdueBadge, PriorityBadge, StatusBadge } from "@/components/work-orders/badges";
+import { ActionButton, DeleteButton, Field, Form, SelectField, SubmitButton, TextAreaField } from "@/components/form";
+import { Badge, Card, PageHeader, btnPrimary, linkCls } from "@/components/ui";
+import { acceptBid, addBid, addNote, changeStatus, deleteWorkOrder, rejectBid } from "../actions";
+import { cn } from "@/lib/utils";
+
+const fmtDateTime = (d: Date) =>
+  `${d.toLocaleString("en-US", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} UTC`;
+
+const PATH: WoStatus[] = ["DRAFT", "OPEN", "BID_REQUESTED", "PENDING_VENDOR", "IN_PROGRESS", "COMPLETED"];
+const bidTone = { requested: "gray", submitted: "blue", accepted: "green", rejected: "red" } as const;
+const eventLabel: Record<string, string> = {
+  CREATED: "Created",
+  UPDATED: "Edited",
+  STATUS_CHANGE: "Status",
+  NOTE: "Note",
+  BID_ADDED: "Bid",
+  BID_ACCEPTED: "Bid accepted",
+  BID_REJECTED: "Bid rejected",
+};
+
+function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</dt>
+      <dd className="mt-0.5 text-sm text-gray-900">{children}</dd>
+    </div>
+  );
+}
+
+export default async function WorkOrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const org = await getOrganization();
+  const wo = await prisma.workOrder.findFirst({
+    where: { id, organizationId: org.id },
+    include: {
+      property: { select: { id: true, name: true, address: true, city: true, state: true } },
+      unit: { select: { unitNumber: true, name: true } },
+      vendor: { select: { id: true, name: true, phone: true, email: true } },
+      assignedTo: { select: { name: true, email: true } },
+      createdBy: { select: { name: true, email: true } },
+      bids: { orderBy: { createdAt: "asc" }, include: { vendor: { select: { name: true } } } },
+      events: { orderBy: { createdAt: "desc" }, include: { createdBy: { select: { name: true, email: true } } } },
+    },
+  });
+  if (!wo) notFound();
+  const [pin, vendors] = await Promise.all([
+    getWorkOrderPin(id),
+    prisma.vendor.findMany({ where: { organizationId: org.id }, orderBy: { name: "asc" }, select: { id: true, name: true, specialties: true } }),
+  ]);
+
+  const overdue = isOverdue(wo);
+  const open = isOpenStatus(wo.status);
+  const enteredAt = new Map<WoStatus, Date>();
+  for (const e of [...wo.events].reverse()) if (e.toStatus) enteredAt.set(e.toStatus, e.createdAt);
+  const next = TRANSITIONS[wo.status];
+  const forward = next.find((s) => PATH.indexOf(s) > PATH.indexOf(wo.status));
+  const hasAccepted = wo.bids.some((b) => b.status === "accepted");
+
+  return (
+    <div>
+      <p className="mb-2 text-sm"><Link href="/work-orders" className={linkCls}>← Work orders</Link></p>
+      <PageHeader
+        title={wo.title}
+        sub={
+          <span className="flex flex-wrap items-center gap-3">
+            <StatusBadge status={wo.status} />
+            <PriorityBadge priority={wo.priority} />
+            {overdue && wo.dueDate && <OverdueBadge due={wo.dueDate} />}
+            <span>
+              <Link href={`/properties/${wo.property.id}`} className={linkCls}>{wo.property.name}</Link>
+              {wo.unit && <span className="text-gray-500"> · Suite {wo.unit.unitNumber}{wo.unit.name ? ` (${wo.unit.name})` : ""}</span>}
+            </span>
+          </span>
+        }
+        actions={
+          <>
+            <Link href={`/work-orders/${id}/edit`} className={btnPrimary}>Edit</Link>
+            <DeleteButton action={deleteWorkOrder.bind(null, id)} confirmMessage={`Delete work order "${wo.title}", its bids and activity?`} label="Delete" />
+          </>
+        }
+      />
+
+      {/* Workflow */}
+      <Card className="mb-6">
+        <h2 className="mb-3 text-lg font-semibold">Status workflow</h2>
+        <ol className="mb-4 flex flex-wrap gap-2" data-testid="workflow">
+          {PATH.map((s) => {
+            const current = s === wo.status;
+            const at = enteredAt.get(s);
+            return (
+              <li key={s} className={cn("min-w-28 rounded-md border px-3 py-2 text-xs", current ? "border-gray-900 bg-gray-900 text-white" : at ? "border-green-200 bg-green-50 text-green-900" : "border-gray-200 bg-gray-50 text-gray-500")}>
+                <div className="font-semibold">{STATUS_LABEL[s]}</div>
+                <div className={cn("mt-0.5", current ? "text-gray-300" : "text-gray-500")}>{at ? fmtDateTime(at) : "—"}</div>
+              </li>
+            );
+          })}
+          {wo.status === "CANCELLED" && (
+            <li className="min-w-28 rounded-md border border-gray-900 bg-gray-900 px-3 py-2 text-xs text-white">
+              <div className="font-semibold">Cancelled</div>
+              <div className="mt-0.5 text-gray-300">{enteredAt.get("CANCELLED") ? fmtDateTime(enteredAt.get("CANCELLED")!) : "—"}</div>
+            </li>
+          )}
+        </ol>
+        <div className="flex flex-wrap items-start gap-2">
+          <span className="self-center text-sm text-gray-500">Move to:</span>
+          {next.map((s) => (
+            <ActionButton
+              key={s}
+              action={changeStatus.bind(null, id, s)}
+              label={wo.status === "COMPLETED" || (wo.status === "CANCELLED") ? `Reopen → ${STATUS_LABEL[s]}` : STATUS_LABEL[s]}
+              tone={s === "CANCELLED" ? "danger" : s === forward ? "primary" : "neutral"}
+              confirmMessage={s === "CANCELLED" ? "Cancel this work order?" : undefined}
+            />
+          ))}
+        </div>
+      </Card>
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
+        <Card className="xl:col-span-2">
+          <h2 className="mb-4 text-lg font-semibold">Details</h2>
+          {wo.description && <p className="mb-4 whitespace-pre-line text-sm text-gray-700">{wo.description}</p>}
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-4">
+            <Detail label="Category">{wo.category ?? "—"}</Detail>
+            <Detail label="Priority"><PriorityBadge priority={wo.priority} /></Detail>
+            <Detail label="Vendor">
+              {wo.vendor ? (
+                <>
+                  <div>{wo.vendor.name}</div>
+                  <div className="text-xs text-gray-500">{[wo.vendor.phone, wo.vendor.email].filter(Boolean).join(" · ")}</div>
+                </>
+              ) : "Unassigned"}
+            </Detail>
+            <Detail label="Assigned to">{wo.assignedTo ? wo.assignedTo.name ?? wo.assignedTo.email : "—"}</Detail>
+            <Detail label="NTE amount">{wo.nteAmount != null ? money(Number(wo.nteAmount)) : "—"}</Detail>
+            <Detail label="Deadline">
+              {wo.dueDate ? <span className={cn(overdue && "font-medium text-red-700")}>{fmtDate(wo.dueDate)}</span> : "—"}
+            </Detail>
+            <Detail label="Scheduled">{wo.scheduledDate ? fmtDate(wo.scheduledDate) : "—"}</Detail>
+            <Detail label="Vendor response by">{wo.vendorResponseDeadline ? fmtDate(wo.vendorResponseDeadline) : "—"}</Detail>
+            <Detail label="Created">{fmtDateTime(wo.createdAt)}{wo.createdBy ? ` by ${wo.createdBy.name ?? wo.createdBy.email}` : ""}</Detail>
+            <Detail label="Last updated">{fmtDateTime(wo.updatedAt)}</Detail>
+          </dl>
+        </Card>
+
+        <Card className="xl:col-span-3">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-lg font-semibold">Location</h2>
+            {pin && (
+              <a href={`https://www.google.com/maps?q=${pin.lat},${pin.lng}`} target="_blank" rel="noreferrer" className={cn(linkCls, "text-sm")}>
+                Open in Google Maps ↗
+              </a>
+            )}
+          </div>
+          {wo.locationDescription && <p className="mb-3 text-sm text-gray-700">{wo.locationDescription}</p>}
+          {pin ? (
+            <>
+              <PinMap
+                pins={[{ id: wo.id, lat: pin.lat, lng: pin.lng, color: PRIORITY_COLOR[wo.priority as WoPriority], title: wo.title }]}
+                zoom={18}
+                heightClass="h-80"
+              />
+              <p className="mt-2 text-xs text-gray-500" data-testid="pin-coords">
+                Pin: {pin.lat.toFixed(6)}, {pin.lng.toFixed(6)}
+              </p>
+            </>
+          ) : (
+            <p className="text-sm text-gray-600">
+              No location pinned. <Link href={`/work-orders/${id}/edit`} className={linkCls}>Drop a pin on the map</Link>.
+            </p>
+          )}
+        </Card>
+      </div>
+
+      {/* Bids */}
+      <Card className="mt-6">
+        <h2 className="mb-1 text-lg font-semibold">Vendor bids</h2>
+        <p className="mb-4 text-sm text-gray-500">
+          Accepting a bid assigns the vendor, sets the NTE amount to the bid, rejects the other open bids and, if work hasn&apos;t started, moves the work order to Pending vendor.
+        </p>
+        {wo.bids.length === 0 ? (
+          <p className="mb-4 text-sm text-gray-500">No bids yet.</p>
+        ) : (
+          <table className="mb-6 w-full text-sm">
+            <thead className="text-left text-xs uppercase text-gray-500">
+              <tr>
+                <th className="pb-2">Vendor</th>
+                <th className="pb-2 text-right">Amount</th>
+                <th className="pb-2 pl-6">Status</th>
+                <th className="pb-2">Submitted</th>
+                <th className="pb-2">Notes</th>
+                <th className="pb-2" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {wo.bids.map((b) => (
+                <tr key={b.id} className={cn("align-top", b.status === "accepted" && "bg-green-50")} data-bid-status={b.status}>
+                  <td className="py-2 font-medium">{b.vendor.name}</td>
+                  <td className="py-2 text-right">{b.amount != null ? money(Number(b.amount)) : "—"}</td>
+                  <td className="py-2 pl-6"><Badge tone={bidTone[b.status as keyof typeof bidTone] ?? "gray"}>{b.status[0].toUpperCase() + b.status.slice(1)}</Badge></td>
+                  <td className="py-2 text-gray-600">{b.submittedAt ? fmtDate(b.submittedAt) : "—"}</td>
+                  <td className="py-2 text-gray-600">{b.notes ?? ""}</td>
+                  <td className="py-2 text-right">
+                    {open && b.status !== "accepted" && b.status !== "rejected" && (
+                      <div className="flex items-start justify-end gap-2">
+                        {b.amount != null && <ActionButton small tone="success" label="Accept" action={acceptBid.bind(null, id, b.id)} confirmMessage={hasAccepted ? "Another bid is already accepted. Accept this one instead?" : undefined} />}
+                        <ActionButton small tone="danger" label="Reject" action={rejectBid.bind(null, id, b.id)} />
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {open && (
+          <Form action={addBid.bind(null, id)} className="max-w-3xl border-t border-gray-100 pt-4">
+            <h3 className="text-sm font-semibold text-gray-700">Add a bid</h3>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <SelectField label="Vendor" name="vendorId" required placeholder="Select a vendor…" options={vendors.map((v) => ({ value: v.id, label: v.specialties.length ? `${v.name} (${v.specialties.join(", ")})` : v.name }))} />
+              <Field label="Amount (USD)" name="amount" type="number" step="0.01" min={0} hint="Leave blank to record a bid request" />
+              <Field label="Notes" name="notes" />
+            </div>
+            <div><SubmitButton pendingText="Adding…">Add bid</SubmitButton></div>
+          </Form>
+        )}
+      </Card>
+
+      {/* Activity */}
+      <Card className="mt-6">
+        <h2 className="mb-4 text-lg font-semibold">Activity</h2>
+        <Form action={addNote.bind(null, id)} className="mb-6 max-w-2xl">
+          <TextAreaField label="Add a note" name="message" rows={2} mono={false} />
+          <div><SubmitButton pendingText="Adding…">Add note</SubmitButton></div>
+        </Form>
+        <ul className="divide-y divide-gray-100 text-sm" data-testid="activity">
+          {wo.events.map((e) => (
+            <li key={e.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+              <div>
+                <Badge tone={e.type === "NOTE" ? "amber" : e.type === "STATUS_CHANGE" ? "blue" : "gray"}>{eventLabel[e.type]}</Badge>{" "}
+                <span className="text-gray-800">{e.message}</span>
+              </div>
+              <div className="whitespace-nowrap text-xs text-gray-500">
+                {e.createdBy ? `${e.createdBy.name ?? e.createdBy.email} · ` : ""}
+                {fmtDateTime(e.createdAt)}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
+  );
+}
