@@ -1,4 +1,10 @@
-import FloorPlanEditor from "@/components/FloorPlanEditor";
+"use client";
+
+import dynamic from "next/dynamic";
+
+const FloorPlanEditor = dynamic(() => import("@/components/FloorPlanEditor"), {
+  ssr: false,
+});
 
 export default function FloorPlansPage() {
   return (
