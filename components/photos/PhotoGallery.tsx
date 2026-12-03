@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { PhotoView } from "@/lib/photos/queries";
-import { deletePhoto, updatePhoto } from "@/app/(dashboard)/photos/actions";
+import { deletePhoto, removeWorkOrderPhoto, updatePhoto, updateWorkOrderPhoto } from "@/app/(dashboard)/photos/actions";
 import { cn } from "@/lib/utils";
 
 const STAGE_LABEL = { BEFORE: "Before", DURING: "During", AFTER: "After" } as const;
@@ -57,6 +57,7 @@ export default function PhotoGallery({
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={`/api/photos/${p.id}/thumb`} alt={p.caption ?? "Photo"} loading="lazy" className="h-full w-full object-cover transition-transform group-hover:scale-105" />
                   {p.stage && <span className={cn("absolute left-1 top-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-white", STAGE_TONE[p.stage])}>{STAGE_LABEL[p.stage]}</span>}
+                  {p.onWorkOrder?.mode === "linked" && <span className="absolute bottom-6 left-1 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-medium text-gray-700" data-testid="linked-badge" title="Linked from its property / unit / checklist: not a copy">🔗 Linked</span>}
                   {p.lat !== null && <span className="absolute right-1 top-1 rounded bg-black/60 px-1 text-[10px] text-white" title="Has GPS location">📍</span>}
                   {p.caption && <span className="absolute inset-x-0 bottom-0 truncate bg-black/60 px-1.5 py-1 text-left text-[11px] text-white">{p.caption}</span>}
                 </button>
@@ -122,23 +123,38 @@ function Lightbox({ ordered, openId, setOpenId }: { ordered: PhotoView[]; openId
 
 function PhotoDetails({ photo, onDeleted }: { photo: PhotoView; onDeleted: () => void }) {
   const router = useRouter();
-  const [caption, setCaption] = useState(photo.caption ?? "");
+  const wo = photo.onWorkOrder;
+  const linked = wo?.mode === "linked";
+  // On a work order a linked photo's caption is an override: empty means "use the photo's own caption".
+  const initialCaption = linked && photo.caption === wo.baseCaption ? "" : (photo.caption ?? "");
+  const [caption, setCaption] = useState(initialCaption);
   const [tags, setTags] = useState(photo.tags.join(", "));
   const [stage, setStage] = useState<string>(photo.stage ?? "");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
-  const dirty = caption !== (photo.caption ?? "") || tags !== photo.tags.join(", ") || stage !== (photo.stage ?? "");
+  const dirty = caption !== initialCaption || (!linked && tags !== photo.tags.join(", ")) || stage !== (photo.stage ?? "");
 
   const save = () =>
     start(async () => {
-      const r = await updatePhoto(photo.id, { caption, tags, stage: stage || null });
+      const r = wo && linked ? await updateWorkOrderPhoto(wo.workOrderId, photo.id, { caption, stage: stage || null }) : await updatePhoto(photo.id, { caption, tags, stage: stage || null });
       setMsg(r.ok ? { ok: true, text: "Saved" } : { ok: false, text: r.error });
       if (r.ok) router.refresh();
     });
+  const others = photo.usedOn.length;
+  // Inside a work order gallery the button is either "Remove from work order" (never touches a photo owned elsewhere)
+  // or "Delete photo" (only for a photo uploaded to this work order and used nowhere else).
+  const removeOnly = !!wo && (linked || wo.usedElsewhere > 0);
+  const confirmText = !wo
+    ? `Delete this photo? This can't be undone.${others ? `\n\nIt is also shown on ${others} work order${others === 1 ? "" : "s"} (${photo.usedOn.map((w) => w.title).join(", ")}) and will disappear from ${others === 1 ? "it" : "them"}.` : ""}`
+    : linked
+      ? `Remove this photo from the work order?\n\nThe photo itself is not deleted: it stays on ${photo.label}.`
+      : wo.usedElsewhere > 0
+        ? "Remove this photo from the work order?\n\nAnother work order still uses it, so it is kept on the property."
+        : "Delete this photo? It was uploaded to this work order and can't be recovered.";
   const remove = () => {
-    if (!window.confirm("Delete this photo? This can't be undone.")) return;
+    if (!window.confirm(confirmText)) return;
     start(async () => {
-      const r = await deletePhoto(photo.id);
+      const r = wo ? await removeWorkOrderPhoto(wo.workOrderId, photo.id) : await deletePhoto(photo.id);
       if (!r.ok) return setMsg({ ok: false, text: r.error });
       onDeleted();
       router.refresh();
@@ -149,15 +165,19 @@ function PhotoDetails({ photo, onDeleted }: { photo: PhotoView; onDeleted: () =>
   return (
     <div className="space-y-3">
       <label className="block">
-        <span className="mb-1 block text-xs font-medium text-gray-500">Caption</span>
-        <textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={2} maxLength={500} className={field} data-testid="photo-caption" />
+        <span className="mb-1 block text-xs font-medium text-gray-500">{linked ? "Caption on this work order" : "Caption"}</span>
+        <textarea value={caption} onChange={(e) => setCaption(e.target.value)} rows={2} maxLength={500} className={field} data-testid="photo-caption" placeholder={linked ? (wo.baseCaption ?? "Uses the photo's own caption") : undefined} />
       </label>
+      {linked ? (
+        <p className="text-xs text-gray-500" data-testid="photo-tags-readonly">Tags: {photo.tags.length ? photo.tags.join(", ") : "—"} <span className="text-gray-400">(edit them where the photo lives)</span></p>
+      ) : (
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-gray-500">Tags (comma separated)</span>
+          <input value={tags} onChange={(e) => setTags(e.target.value)} className={field} data-testid="photo-tags" placeholder="leak, ceiling" />
+        </label>
+      )}
       <label className="block">
-        <span className="mb-1 block text-xs font-medium text-gray-500">Tags (comma separated)</span>
-        <input value={tags} onChange={(e) => setTags(e.target.value)} className={field} data-testid="photo-tags" placeholder="leak, ceiling" />
-      </label>
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium text-gray-500">Stage</span>
+        <span className="mb-1 block text-xs font-medium text-gray-500">{wo ? "Phase on this work order" : "Stage"}</span>
         <select value={stage} onChange={(e) => setStage(e.target.value)} className={field} data-testid="photo-stage">
           <option value="">None</option>
           <option value="BEFORE">Before</option>
@@ -185,15 +205,23 @@ function PhotoDetails({ photo, onDeleted }: { photo: PhotoView; onDeleted: () =>
           </div>
         )}
         <div>
-          <dt className="font-medium text-gray-500">Attached to</dt>
-          <dd>{photo.href ? <Link href={photo.href} className="text-blue-700 hover:underline">{photo.label}</Link> : photo.label}</dd>
+          <dt className="font-medium text-gray-500">{linked ? "Stored with" : "Attached to"}</dt>
+          <dd data-testid="photo-origin">{photo.href ? <Link href={photo.href} className="text-blue-700 hover:underline">{photo.label}</Link> : photo.label}</dd>
         </div>
+        {photo.usedOn.length > 0 && (
+          <div data-testid="photo-used-on">
+            <dt className="font-medium text-gray-500">{wo ? "Also used on" : "Linked from work orders"}</dt>
+            <dd>{photo.usedOn.map((w, k) => <span key={w.id}>{k > 0 && ", "}<Link href={`/work-orders/${w.id}`} className="text-blue-700 hover:underline">{w.title}</Link></span>)}</dd>
+          </div>
+        )}
         {photo.width && photo.height && <div><dt className="font-medium text-gray-500">Size</dt><dd>{photo.width} × {photo.height}{photo.originalName ? ` · ${photo.originalName}` : ""}</dd></div>}
       </dl>
 
       <div className="flex items-center justify-between border-t border-gray-100 pt-3">
         <a href={`/api/photos/${photo.id}/original?download=1`} className="text-xs font-medium text-blue-700 hover:underline">Download original</a>
-        <button type="button" onClick={remove} disabled={pending} data-testid="photo-delete" className="text-xs font-medium text-red-600 hover:underline disabled:opacity-40">Delete photo</button>
+        <button type="button" onClick={remove} disabled={pending} data-testid={removeOnly ? "photo-unlink" : "photo-delete"} className="text-xs font-medium text-red-600 hover:underline disabled:opacity-40">
+          {removeOnly ? "Remove from work order" : "Delete photo"}
+        </button>
       </div>
     </div>
   );

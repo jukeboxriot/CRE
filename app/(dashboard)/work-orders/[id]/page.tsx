@@ -15,6 +15,8 @@ import {
   type WoStatus,
 } from "@/lib/work-orders";
 import PhotoSection from "@/components/photos/PhotoSection";
+import ExistingPhotoPicker from "@/components/photos/ExistingPhotoPicker";
+import { loadPhotoViews } from "@/lib/photos/queries";
 import { Map as PinMap } from "@/components/maps/Map";
 import { OverdueBadge, PriorityBadge, StatusBadge } from "@/components/work-orders/badges";
 import { ActionButton, DeleteButton, Field, Form, SelectField, SubmitButton, TextAreaField } from "@/components/form";
@@ -71,6 +73,11 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
     prisma.checklist.findMany({ where: { workOrderId: id }, orderBy: { createdAt: "desc" }, select: { id: true, name: true, completedAt: true } }),
     prisma.checklistItem.findMany({ where: { workOrderId: id }, select: { description: true, checklist: { select: { id: true, name: true } } } }),
   ]);
+  // Photos that could be linked: this property's (and its units') photos that no work order owns and this one doesn't already show.
+  const pickable = await loadPhotoViews(
+    { organizationId: org.id, propertyId: wo.propertyId, workOrderId: null, workOrderLinks: { none: { workOrderId: id } } },
+    { take: 200, newestFirst: true },
+  );
   const overdue = isOverdue(wo);
   const open = isOpenStatus(wo.status);
   const enteredAt = new Map<WoStatus, Date>();
@@ -211,7 +218,9 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
 
       <PhotoSection
         title="Photos"
-        where={{ organizationId: org.id, workOrderId: id }}
+        where={{ organizationId: org.id }}
+        workOrderId={id}
+        extra={<ExistingPhotoPicker workOrderId={id} photos={pickable} />}
         target={{ workOrderId: id }}
         groupByStage
         showStage

@@ -263,11 +263,12 @@ const runs: Run[] = [
 ];
 
 // Pictures that live on a property, a unit or a completed work order rather than a checklist item.
-type Loose = { property: string; unit?: string; workOrder?: string; pic: Pic };
+type Loose = { property: string; unit?: string; workOrder?: string; /** link the photo to this work order instead of owning it */ linkTo?: { workOrder: string; stage: "BEFORE" | "DURING" | "AFTER"; caption?: string }; pic: Pic };
 const loose: Loose[] = [
   { property: "Lakeline Plaza", pic: { scene: "facade", caption: "Main building, front elevation", tags: ["exterior", "marketing"], d: [0.0001, -0.0001], ago: 40 } },
   { property: "Lakeline Plaza", unit: "120", pic: { scene: "storefront", caption: "Taqueria storefront", tags: ["storefront"], d: [0.00006, -0.00024], ago: 33 } },
   { property: "Harbor Street Corner", unit: "201", pic: { scene: "suite", caption: "Vacant second-floor suite, ready to market", tags: ["vacant", "marketing"], ago: 9 } },
+  { property: "Harbor Street Corner", unit: "201", linkTo: { workOrder: "Service second-floor HVAC before re-leasing", stage: "BEFORE", caption: "Suite as found, before HVAC service" }, pic: { scene: "suite", caption: "Second-floor suite interior, north wall", tags: ["interior", "marketing"], ago: 8 } },
   { property: "Riverwalk Dining Pavilion", workOrder: "Patio string lights and receptacle repair", pic: { scene: "patio-before", caption: "Before: patio lights out, GFCI tripped", tags: ["lighting", "patio"], stage: "BEFORE", d: [0.00031, -0.00022], ago: 14 } },
   { property: "Riverwalk Dining Pavilion", workOrder: "Patio string lights and receptacle repair", pic: { scene: "patio-after", caption: "After: new GFCI and string lights restored", tags: ["lighting", "patio"], stage: "AFTER", d: [0.00031, -0.00022], ago: 5 } },
   { property: "Mesa Crossing", workOrder: "Pothole at main entrance drive aisle", pic: { scene: "lot-dark", caption: "Pothole at the Main St turn lane", tags: ["paving", "hazard"], stage: "BEFORE", d: [0.00048, -0.00021], ago: 20 } },
@@ -323,7 +324,7 @@ export async function seedChecklists(prisma: PrismaClient, organizationId: strin
     const takenAt = tzNoon(pic.ago ?? 3);
     const gps = pic.d && home ? { lat: Math.round((home.lat + pic.d[0]) * 1e6) / 1e6, lng: Math.round((home.lng + pic.d[1]) * 1e6) / 1e6 } : undefined;
     const buffer = await sceneJpeg(pic.scene, pic.caption, takenAt, gps);
-    await createPhoto(deps, {
+    const photo = await createPhoto(deps, {
       buffer,
       originalName: `${pic.scene}-${Math.abs(pic.caption.length * 31)}.jpg`,
       target: { organizationId, ...target },
@@ -332,6 +333,7 @@ export async function seedChecklists(prisma: PrismaClient, organizationId: strin
       stage: pic.stage ?? null,
       uploadedById: user?.id,
     });
+    return photo.id;
   };
 
   // ---- runs
@@ -397,8 +399,13 @@ export async function seedChecklists(prisma: PrismaClient, organizationId: strin
     for (const [idx, a] of Object.entries(r.answers)) {
       const item = run.items[Number(idx)];
       for (const pic of a.pics ?? []) {
-        const workOrderId = pic.toWorkOrder ? item.workOrderId ?? (await prisma.checklistItem.findUnique({ where: { id: item.id }, select: { workOrderId: true } }))?.workOrderId : undefined;
-        await addPic({ ...pic, stage: pic.toWorkOrder ? "BEFORE" : pic.stage }, { propertyId: property.id, unitId: unit?.id, checklistItemId: item.id, workOrderId: workOrderId ?? undefined }, home);
+        // Photos taken for a checklist item belong to that item. The work order raised from it LINKS them as
+        // "before" photos (a link row, no copy, no move), so deleting the work order never deletes them.
+        const photoId = await addPic({ ...pic, stage: undefined }, { propertyId: property.id, unitId: unit?.id, checklistItemId: item.id }, home);
+        if (pic.toWorkOrder) {
+          const woId = (await prisma.checklistItem.findUnique({ where: { id: item.id }, select: { workOrderId: true } }))?.workOrderId;
+          if (woId) await prisma.workOrderPhoto.create({ data: { workOrderId: woId, photoId, stage: "BEFORE" } });
+        }
         photos++;
       }
     }
@@ -411,7 +418,14 @@ export async function seedChecklists(prisma: PrismaClient, organizationId: strin
     if (!property) continue;
     const unit = l.unit ? await prisma.unit.findFirst({ where: { propertyId: property.id, unitNumber: l.unit } }) : null;
     const wo = l.workOrder ? await prisma.workOrder.findFirst({ where: { organizationId, propertyId: property.id, title: l.workOrder } }) : null;
-    await addPic(l.pic, { propertyId: property.id, unitId: unit?.id, workOrderId: wo?.id }, await coords(property.id));
+    if (l.linkTo) {
+      // A property/unit photo shown on a work order by reference: owned by the unit, linked to the work order.
+      const target = await prisma.workOrder.findFirst({ where: { organizationId, propertyId: property.id, title: l.linkTo.workOrder } });
+      const photoId = await addPic(l.pic, { propertyId: property.id, unitId: unit?.id }, await coords(property.id));
+      if (target) await prisma.workOrderPhoto.create({ data: { workOrderId: target.id, photoId, stage: l.linkTo.stage, caption: l.linkTo.caption } });
+    } else {
+      await addPic(l.pic, { propertyId: property.id, unitId: unit?.id, workOrderId: wo?.id }, await coords(property.id));
+    }
     photos++;
   }
   console.log(`Seeded ${photos} sample photos (generated placeholders)`);

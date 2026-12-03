@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { loadPhotoViews } from "@/lib/photos/queries";
+import { loadPhotoViews, loadWorkOrderPhotoViews } from "@/lib/photos/queries";
+import type { ReactNode } from "react";
 import { Card } from "@/components/ui";
 import PhotoGallery from "./PhotoGallery";
 import PhotoUploader from "./PhotoUploader";
@@ -18,6 +19,8 @@ export default async function PhotoSection({
   newestFirst,
   emptyText,
   testId,
+  workOrderId,
+  extra,
 }: {
   title?: string;
   where: Prisma.PhotoWhereInput;
@@ -28,8 +31,15 @@ export default async function PhotoSection({
   newestFirst?: boolean;
   emptyText?: string;
   testId?: string;
+  /** Work order gallery: show photos uploaded to it plus photos linked from elsewhere. */
+  workOrderId?: string;
+  /** Rendered between the gallery and the uploader (e.g. the existing-photo picker). */
+  extra?: ReactNode;
 }) {
-  const [photos, total] = await Promise.all([loadPhotoViews(where, { take: LIMIT, newestFirst }), prisma.photo.count({ where })]);
+  const org = (where as { organizationId?: string }).organizationId ?? "";
+  const [photos, total] = workOrderId
+    ? await loadWorkOrderPhotoViews(org, workOrderId).then((v) => [v.slice(0, LIMIT), v.length] as const)
+    : await Promise.all([loadPhotoViews(where, { take: LIMIT, newestFirst }), prisma.photo.count({ where })]);
   return (
     <Card className="mt-6" >
       <div className="mb-3 flex items-baseline justify-between">
@@ -37,6 +47,7 @@ export default async function PhotoSection({
         <span className="text-sm text-gray-500">{total} photo{total === 1 ? "" : "s"}{total > LIMIT ? ` · showing newest ${LIMIT}` : ""}</span>
       </div>
       <PhotoGallery photos={photos} groupByStage={groupByStage} emptyText={emptyText} testId={testId} />
+      {extra}
       <div className="mt-4">
         <PhotoUploader target={target} units={units} showStage={showStage} />
       </div>
