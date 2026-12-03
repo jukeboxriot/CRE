@@ -20,12 +20,14 @@ const restaurantSymbols = [
 async function main() {
   console.log("Seeding SymbolLibrary...");
 
+  // SymbolLibrary.name is not unique in the schema, so upsert({ where: { name } }) is invalid.
   for (const symbol of restaurantSymbols) {
-    await prisma.symbolLibrary.upsert({
+    const existing = await prisma.symbolLibrary.findFirst({
       where: { name: symbol.name },
-      update: {},
-      create: symbol,
     });
+    if (!existing) {
+      await prisma.symbolLibrary.create({ data: symbol });
+    }
   }
 
   console.log("Seeding complete.");
