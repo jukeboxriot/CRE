@@ -114,7 +114,12 @@ export function SelectField({
   const { error, echoed } = useField(name);
   return (
     <Wrap label={label + (required ? " *" : "")} name={name} error={error}>
-      <select id={name} name={name} defaultValue={echoed ?? defaultValue ?? ""} className={cn(inputCls, error && "border-red-400")}>
+      <select
+        // Remount when the echoed value changes: React's post-action form reset restores <select>s to their initial option.
+        key={echoed ?? "initial"}
+        id={name}
+        name={name}
+        defaultValue={echoed ?? defaultValue ?? ""} className={cn(inputCls, error && "border-red-400")}>
         {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -145,6 +150,7 @@ export function TextAreaField({
   return (
     <Wrap label={label} name={name} error={error} hint={hint}>
       <textarea
+        key={echoed ?? "initial"}
         id={name}
         name={name}
         rows={rows}
@@ -162,6 +168,7 @@ export function CheckboxField({ label, name, defaultChecked, hint }: { label: st
     <div>
       <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
         <input
+          key={hasEcho ? `echo-${echoed ?? "off"}` : "initial"}
           type="checkbox"
           name={name}
           defaultChecked={hasEcho ? echoed === "on" : !!defaultChecked}
