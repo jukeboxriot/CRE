@@ -62,7 +62,10 @@ async function loadLib(): Promise<{ lib: any; style: any }> {
   }
   const mod: any = await import("maplibre-gl");
   await import("maplibre-gl/dist/maplibre-gl.css");
-  return { lib: mod.default ?? mod, style: esriStyle };
+  const lib = mod.default ?? mod;
+  // The prebuilt worker is copied to /public by scripts/copy-maplibre-worker.mjs (bundling it fails).
+  lib.setWorkerUrl(`${window.location.origin}/maplibre/maplibre-gl-worker.mjs`);
+  return { lib, style: esriStyle };
 }
 
 const DEFAULT_CENTER = { lat: 39, lng: -98 };
