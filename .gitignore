@@ -5,3 +5,6 @@ next-env.d.ts
 tsconfig.tsbuildinfo
 *.log
 /public/maplibre/
+
+# local photo storage (STORAGE_DRIVER=local)
+/uploads/
