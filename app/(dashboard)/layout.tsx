@@ -7,6 +7,7 @@ const nav = [
   { href: "/", label: "Dashboard" },
   { href: "/properties", label: "Properties" },
   { href: "/work-orders", label: "Work Orders" },
+  { href: "/vendors", label: "Vendors" },
   { href: "/floor-plans", label: "Floor Plans" },
   { href: "/checklists", label: "Checklists" },
 ];
