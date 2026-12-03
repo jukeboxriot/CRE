@@ -33,6 +33,20 @@ enum LeaseType {
   PERCENTAGE
 }
 
+// How a recoverable charge (CAM, insurance, taxes, repairs) is billed to a tenant.
+enum ChargeMethod {
+  PRO_RATA      // property annual budget x pro rata share / 12 (default)
+  FIXED         // fixed monthly amount from the lease
+  NOT_CHARGED
+}
+
+// How a lease limits CAM.
+enum CapType {
+  NONE
+  ANNUAL_AMOUNT   // annual CAM charge limited to camCapAmount
+  ANNUAL_INCREASE // limit = camCapAmount (base-year annual CAM) grown by camCapIncreasePct per year since camCapBaseYear
+}
+
 enum ChecklistType {
   MOVE_OUT
   MOVE_IN
@@ -90,7 +104,14 @@ model Property {
   zip            String
   location       Unsupported("geometry(Point, 4326)")? // PostGIS
   propertyType   String   // retail, restaurant, mixed
-  totalSqFt      Decimal?
+  totalSqFt      Decimal?   // total building sq ft (informational)
+  // Gross leasable area used for pro rata shares. Null = derive from the sum of unit sq ft.
+  glaOverride    Decimal?
+  // Annual budgeted operating expenses (USD per YEAR); recovered from tenants per their leases.
+  budgetCam       Decimal?
+  budgetInsurance Decimal?
+  budgetTaxes     Decimal?
+  budgetRepairs   Decimal?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -128,10 +149,25 @@ model Lease {
   leaseType     LeaseType @default(NNN)
   startDate     DateTime
   endDate       DateTime?
-  baseRent      Decimal
-  camEstimate   Decimal?
-  taxEstimate   Decimal?
-  insuranceEst  Decimal?
+  baseRent      Decimal   // USD per MONTH
+  // Pro rata share: unit sq ft / property GLA unless this manual override (percent, 0-100) is set.
+  proRataOverridePct Decimal?
+  // Per-charge billing method. Fixed amounts are USD per MONTH.
+  camMethod            ChargeMethod @default(PRO_RATA)
+  camFixedMonthly      Decimal?
+  insuranceMethod      ChargeMethod @default(PRO_RATA)
+  insuranceFixedMonthly Decimal?
+  taxMethod            ChargeMethod @default(PRO_RATA)
+  taxFixedMonthly      Decimal?
+  repairMethod         ChargeMethod @default(PRO_RATA)
+  repairFixedMonthly   Decimal?
+  // CAM cap (pro rata CAM only). camCapAmount is annual USD for ANNUAL_AMOUNT, or the base-year annual CAM for ANNUAL_INCREASE.
+  camCapType        CapType @default(NONE)
+  camCapAmount      Decimal?
+  camCapIncreasePct Decimal?
+  camCapBaseYear    Int?
+  // Repairs & maintenance cap (pro rata repairs only), annual USD.
+  repairCapAnnual   Decimal?
   percentageRent Boolean   @default(false)
   criticalDates Json?     // flexible store of options, reviews, etc.
   notes         String?

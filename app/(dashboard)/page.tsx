@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { getOrganization } from "@/lib/org";
 import { loadProperties, summarizePortfolio } from "@/lib/portfolio";
-import { monthlyGross } from "@/lib/calc";
 import { fmtDate, money, num, pct, titleCase } from "@/lib/format";
 import { Badge, Card, PageHeader, Stat, btnPrimary, linkCls } from "@/components/ui";
 
@@ -44,10 +43,46 @@ export default async function DashboardPage() {
               }
             />
             <Stat label="Annual base rent" value={money(s.annualBaseRent)} sub="Active leases" />
-            <Stat label="Annual NNN recoveries" value={money(s.annualNnn)} sub="CAM + tax + insurance estimates" />
+            <Stat
+              label="Annual NNN recoveries"
+              value={money(s.annualNnn)}
+              sub={s.expensesAnnual > 0 ? `of ${money(s.expensesAnnual)} budgeted · ${money(s.unrecoveredAnnual)} unrecovered` : "CAM + insurance + taxes + repairs billed"}
+            />
           </div>
 
-          <div className="mt-8 grid grid-cols-1 gap-6 xl:grid-cols-2">
+          <Card className="mt-8">
+            <h2 className="mb-1 text-lg font-semibold">Expense recovery by property</h2>
+            <p className="mb-4 text-sm text-gray-500">Annual budgeted operating expenses vs. what active leases are billed (CAM, insurance, taxes, repairs)</p>
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs uppercase text-gray-500">
+                <tr>
+                  <th className="pb-2">Property</th>
+                  <th className="pb-2 text-right">Budgeted expenses</th>
+                  <th className="pb-2 text-right">Billed to tenants</th>
+                  <th className="pb-2 text-right">Unrecovered</th>
+                  <th className="pb-2 pl-6">Why</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {s.perProperty.map(({ property, summary }) => {
+                  const r = summary.recovery;
+                  return (
+                    <tr key={property.id}>
+                      <td className="py-2"><Link href={`/properties/${property.id}`} className={linkCls}>{property.name}</Link></td>
+                      <td className="py-2 text-right">{r.expensesAnnual ? money(r.expensesAnnual) : "—"}</td>
+                      <td className="py-2 text-right">{r.expensesAnnual ? `${money(r.recoveredAnnual)} (${pct(r.recoveredAnnual / r.expensesAnnual)})` : "—"}</td>
+                      <td className="py-2 text-right">{r.expensesAnnual ? money(r.unrecoveredAnnual) : "—"}</td>
+                      <td className="py-2 pl-6 text-xs text-gray-500">
+                        {r.expensesAnnual ? `vacancy ${money(r.vacancyLossAnnual)} · caps ${money(r.capLossAnnual)} · other ${money(r.otherAnnual)}` : "No budget entered"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </Card>
+
+          <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
             <Card>
               <h2 className="mb-1 text-lg font-semibold">Leases expiring in 12 months</h2>
               <p className="mb-4 text-sm text-gray-500">{s.expiring.length} lease{s.expiring.length === 1 ? "" : "s"}</p>
@@ -72,7 +107,7 @@ export default async function DashboardPage() {
                           <span className="text-gray-500"> · {l.unit.unitNumber}</span>
                         </td>
                         <td className="py-2">{fmtDate(l.endDate!)}</td>
-                        <td className="py-2 text-right">{money(monthlyGross(l))}</td>
+                        <td className="py-2 text-right">{money(l.charges.grossMonthly)}</td>
                       </tr>
                     ))}
                   </tbody>

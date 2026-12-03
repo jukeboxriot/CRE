@@ -62,7 +62,19 @@ export async function updateProperty(id: string, _prev: FormState, fd: FormData)
   const p = parse(propertySchema, fd);
   if ("state" in p) return p.state;
   const { lat, lng, ...data } = p.data;
-  await prisma.property.update({ where: { id }, data: { ...data, totalSqFt: data.totalSqFt ?? null } });
+  await prisma.property.update({
+    where: { id },
+    // Optional numbers must be written as null when blank, otherwise Prisma keeps the old value.
+    data: {
+      ...data,
+      totalSqFt: data.totalSqFt ?? null,
+      glaOverride: data.glaOverride ?? null,
+      budgetCam: data.budgetCam ?? null,
+      budgetInsurance: data.budgetInsurance ?? null,
+      budgetTaxes: data.budgetTaxes ?? null,
+      budgetRepairs: data.budgetRepairs ?? null,
+    },
+  });
   await setPropertyLocation(id, lat !== undefined && lng !== undefined ? { lat, lng } : null);
   refresh();
   redirect(`/properties/${id}`);
@@ -140,15 +152,29 @@ export async function deleteUnit(propertyId: string, unitId: string, _prev: Form
 // -------------------------------------------------------------------- leases
 function leaseData(d: z.infer<typeof leaseSchema>) {
   const cd = d.criticalDates ? parseCriticalDates(d.criticalDates) : { ok: true as const, value: [] };
+  const capIncrease = d.camCapType === "ANNUAL_INCREASE";
+  const capAmount = d.camCapType !== "NONE";
   return {
     tenantName: d.tenantName,
     leaseType: d.leaseType,
     startDate: d.startDate,
     endDate: d.endDate ?? null,
     baseRent: d.baseRent,
-    camEstimate: d.camEstimate ?? null,
-    taxEstimate: d.taxEstimate ?? null,
-    insuranceEst: d.insuranceEst ?? null,
+    proRataOverridePct: d.proRataOverridePct ?? null,
+    camMethod: d.camMethod,
+    camFixedMonthly: d.camMethod === "FIXED" ? d.camFixedMonthly ?? null : null,
+    insuranceMethod: d.insuranceMethod,
+    insuranceFixedMonthly: d.insuranceMethod === "FIXED" ? d.insuranceFixedMonthly ?? null : null,
+    taxMethod: d.taxMethod,
+    taxFixedMonthly: d.taxMethod === "FIXED" ? d.taxFixedMonthly ?? null : null,
+    repairMethod: d.repairMethod,
+    repairFixedMonthly: d.repairMethod === "FIXED" ? d.repairFixedMonthly ?? null : null,
+    // Only keep the cap inputs that belong to the chosen cap type.
+    camCapType: d.camCapType,
+    camCapAmount: capAmount ? d.camCapAmount ?? null : null,
+    camCapIncreasePct: capIncrease ? d.camCapIncreasePct ?? null : null,
+    camCapBaseYear: capIncrease ? d.camCapBaseYear ?? null : null,
+    repairCapAnnual: d.repairCapAnnual ?? null,
     percentageRent: d.percentageRent,
     criticalDates: cd.ok && cd.value.length ? cd.value : undefined,
     notes: d.notes ?? null,

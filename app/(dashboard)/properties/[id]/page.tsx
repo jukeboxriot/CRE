@@ -3,12 +3,14 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getOrganization } from "@/lib/org";
 import { getPropertyLocation } from "@/lib/location";
-import { leaseState, monthlyBase, monthlyGross, monthlyNnn, toNum, unitStatus } from "@/lib/calc";
+import { leaseState, toNum, unitStatus } from "@/lib/calc";
+import { CHARGE_KEYS } from "@/lib/charges";
 import { readCriticalDates } from "@/lib/critical-dates";
-import { summarizeProperty } from "@/lib/portfolio";
+import { chargesFor, summarizeProperty } from "@/lib/portfolio";
 import { fmtDate, money, num, pct, titleCase } from "@/lib/format";
 import { Badge, Card, PageHeader, Stat, btnPrimary, btnSecondary, linkCls } from "@/components/ui";
 import { DeleteButton } from "@/components/form";
+import { RecoveryPanel } from "@/components/properties/ChargeBreakdown";
 import { deleteLease, deleteProperty, deleteUnit } from "../actions";
 
 const leaseTone = { active: "green", upcoming: "blue", expired: "gray" } as const;
@@ -23,6 +25,7 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
   if (!property) notFound();
   const loc = await getPropertyLocation(id);
   const s = summarizeProperty(property);
+  const ctx = s.recovery.ctx;
   const now = new Date();
 
   return (
@@ -60,8 +63,12 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
           value={s.unitCount ? pct(s.occupancy.ratio) : "—"}
           sub={s.unitCount ? `${num(s.occupancy.occupied)} of ${num(s.occupancy.total)} ${s.occupancy.basis === "sqft" ? "sq ft" : "units"}` : undefined}
         />
-        <Stat label="Annual base rent" value={money(s.annualBaseRent)} sub={`NNN recoveries ${money(s.annualNnn)}/yr`} />
-        <Stat label="Monthly gross occupancy cost" value={money(s.monthlyGross)} sub="Active leases, all units" />
+        <Stat label="Annual base rent" value={money(s.annualBaseRent)} sub={`Recoveries ${money(s.annualNnn)}/yr`} />
+        <Stat label="Monthly gross occupancy cost" value={money(s.monthlyGross)} sub="Base + CAM + ins. + tax + repairs, active leases" />
+      </div>
+
+      <div className="mt-6">
+        <RecoveryPanel r={s.recovery} editHref={`/properties/${id}/edit`} />
       </div>
 
       <div className="mt-8 mb-3 flex items-center justify-between">
@@ -112,9 +119,11 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
                         <th className="px-5 py-2">Tenant</th>
                         <th className="px-3 py-2">Term</th>
                         <th className="px-3 py-2 text-right">Base / mo</th>
+                        <th className="px-3 py-2 text-right">Share</th>
                         <th className="px-3 py-2 text-right">CAM</th>
-                        <th className="px-3 py-2 text-right">Tax</th>
                         <th className="px-3 py-2 text-right">Ins.</th>
+                        <th className="px-3 py-2 text-right">Tax</th>
+                        <th className="px-3 py-2 text-right">Repairs</th>
                         <th className="px-3 py-2 text-right">Gross / mo</th>
                         <th className="px-3 py-2" />
                       </tr>
@@ -123,10 +132,11 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
                       {u.leases.map((l) => {
                         const st = leaseState(l, now);
                         const cds = readCriticalDates(l.criticalDates);
+                        const c = chargesFor(l, u, ctx, now);
                         return (
                           <tr key={l.id} className="align-top">
                             <td className="px-5 py-3">
-                              <div className="font-medium">{l.tenantName}</div>
+                              <Link href={`/properties/${id}/units/${u.id}/leases/${l.id}`} className="font-medium text-blue-700 hover:underline">{l.tenantName}</Link>
                               <div className="mt-1 flex flex-wrap gap-1">
                                 <Badge tone={leaseTone[st]}>{titleCase(st)}</Badge>
                                 <Badge>{l.leaseType === "NNN" ? "NNN" : titleCase(l.leaseType)}</Badge>
@@ -146,12 +156,24 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
                             <td className="whitespace-nowrap px-3 py-3">
                               {fmtDate(l.startDate)} – {l.endDate ? fmtDate(l.endDate) : "open-ended"}
                             </td>
-                            <td className="px-3 py-3 text-right">{money(monthlyBase(l))}</td>
-                            <td className="px-3 py-3 text-right">{l.camEstimate != null ? money(toNum(l.camEstimate)) : "—"}</td>
-                            <td className="px-3 py-3 text-right">{l.taxEstimate != null ? money(toNum(l.taxEstimate)) : "—"}</td>
-                            <td className="px-3 py-3 text-right">{l.insuranceEst != null ? money(toNum(l.insuranceEst)) : "—"}</td>
-                            <td className="px-3 py-3 text-right font-semibold" title={`Base ${money(monthlyBase(l))} + NNN ${money(monthlyNnn(l))}`}>
-                              {money(monthlyGross(l))}
+                            <td className="px-3 py-3 text-right">{money(c.base)}</td>
+                            <td className="px-3 py-3 text-right text-gray-600">{(c.share.ratio * 100).toFixed(1)}%</td>
+                            {CHARGE_KEYS.map((k) => {
+                              const line = c.lines[k];
+                              return (
+                                <td
+                                  key={k}
+                                  className="px-3 py-3 text-right"
+                                  title={line.capped ? `Capped: ${money(line.uncappedMonthly)} before cap` : line.method === "FIXED" ? "Fixed amount" : line.method === "NOT_CHARGED" ? "Not charged" : "Pro rata"}
+                                >
+                                  {line.method === "NOT_CHARGED" ? <span className="text-gray-400">—</span> : money(line.monthly)}
+                                  {line.capped && <span className="ml-1 text-xs font-medium text-amber-700">cap</span>}
+                                  {line.method === "FIXED" && <span className="ml-1 text-xs text-gray-400">fx</span>}
+                                </td>
+                              );
+                            })}
+                            <td className="px-3 py-3 text-right font-semibold" title={`Base ${money(c.base)} + recoveries ${money(c.recoveriesMonthly)}`}>
+                              {money(c.grossMonthly)}
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-right">
                               <div className="flex flex-col items-end gap-1">

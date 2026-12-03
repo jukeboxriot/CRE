@@ -5,16 +5,13 @@ type Dec = Prisma.Decimal | number | string | null | undefined;
 export const toNum = (v: Dec) => (v == null ? 0 : Number(v));
 
 /**
- * Money convention (the schema does not say): baseRent, camEstimate, taxEstimate and
- * insuranceEst are all MONTHLY dollar amounts for the whole premises.
+ * Money convention: baseRent is a MONTHLY dollar amount for the whole premises. CAM, insurance,
+ * taxes and repairs are computed monthly by lib/charges.ts from the property's annual budgets.
  */
 export interface LeaseLike {
   startDate: Date;
   endDate: Date | null;
   baseRent: Dec;
-  camEstimate: Dec;
-  taxEstimate: Dec;
-  insuranceEst: Dec;
 }
 
 export type LeaseState = "active" | "upcoming" | "expired";
@@ -31,8 +28,6 @@ export function leaseState(l: Pick<LeaseLike, "startDate" | "endDate">, now = ne
 }
 
 export const monthlyBase = (l: LeaseLike) => toNum(l.baseRent);
-export const monthlyNnn = (l: LeaseLike) => toNum(l.camEstimate) + toNum(l.taxEstimate) + toNum(l.insuranceEst);
-export const monthlyGross = (l: LeaseLike) => monthlyBase(l) + monthlyNnn(l);
 
 export type UnitStatus = "occupied" | "upcoming" | "vacant";
 
@@ -69,3 +64,6 @@ export function occupancy(units: UnitLike[], now = new Date()): Occupancy {
   const occupied = units.filter(isOcc).length;
   return { ratio: occupied / units.length, basis: "units", occupied, total: units.length };
 }
+
+/** Decimal -> number for props passed to client components (Decimal can't cross the boundary). */
+export const numOrNull = (v: Dec) => (v == null ? null : Number(v));
