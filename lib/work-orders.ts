@@ -69,3 +69,14 @@ export const PRIORITY_RANK: Record<WoPriority, number> = { LOW: 0, MEDIUM: 1, HI
 export function mapboxTokenConfigured(token: string | undefined) {
   return !!token && !/your/i.test(token) && token.startsWith("pk.");
 }
+
+/** Sort: overdue first, then priority (high→low), then deadline (soonest, none last). */
+export function sortByUrgency<T extends { dueDate: Date | null; status: WoStatus; priority: WoPriority }>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    const oa = isOverdue(a) ? 1 : 0;
+    const ob = isOverdue(b) ? 1 : 0;
+    if (oa !== ob) return ob - oa;
+    if (PRIORITY_RANK[a.priority] !== PRIORITY_RANK[b.priority]) return PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority];
+    return (a.dueDate?.getTime() ?? Infinity) - (b.dueDate?.getTime() ?? Infinity);
+  });
+}

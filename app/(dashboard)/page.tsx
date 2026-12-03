@@ -2,6 +2,9 @@ import Link from "next/link";
 import { getOrganization } from "@/lib/org";
 import { loadProperties, summarizePortfolio } from "@/lib/portfolio";
 import { fmtDate, money, num, pct, titleCase } from "@/lib/format";
+import { prisma } from "@/lib/prisma";
+import { OPEN_STATUSES, isOverdue, sortByUrgency } from "@/lib/work-orders";
+import { OpenWorkOrdersTable } from "@/components/work-orders/OpenWorkOrdersTable";
 import { Badge, Card, PageHeader, Stat, btnPrimary, linkCls } from "@/components/ui";
 
 export default async function DashboardPage() {
@@ -9,6 +12,14 @@ export default async function DashboardPage() {
   const properties = await loadProperties(org.id);
   const s = summarizePortfolio(properties);
   const occ = s.sqftOccupancy;
+  const openWos = sortByUrgency(
+    await prisma.workOrder.findMany({
+      where: { organizationId: org.id, status: { in: OPEN_STATUSES } },
+      include: { property: { select: { id: true, name: true } }, vendor: { select: { name: true } } },
+    }),
+  );
+  const woOverdue = openWos.filter((w) => isOverdue(w)).length;
+  const woUrgent = openWos.filter((w) => w.priority === "HIGH" || w.priority === "EMERGENCY").length;
 
   return (
     <div>
@@ -49,6 +60,23 @@ export default async function DashboardPage() {
               sub={s.expensesAnnual > 0 ? `of ${money(s.expensesAnnual)} budgeted · ${money(s.unrecoveredAnnual)} unrecovered` : "CAM + insurance + taxes + repairs billed"}
             />
           </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3" data-testid="wo-stats">
+            <Link href="/work-orders" className="block"><Stat label="Open work orders" value={num(openWos.length)} sub="Not completed or cancelled" /></Link>
+            <Link href="/work-orders?status=overdue" className="block"><Stat label="Overdue work orders" value={<span className={woOverdue ? "text-red-600" : undefined}>{num(woOverdue)}</span>} sub="Past deadline" /></Link>
+            <Link href="/work-orders?priority=EMERGENCY" className="block"><Stat label="Urgent work orders" value={<span className={woUrgent ? "text-orange-600" : undefined}>{num(woUrgent)}</span>} sub="High + emergency priority" /></Link>
+          </div>
+
+          <Card className="mt-6">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-semibold">Work orders needing attention</h2>
+                <p className="text-sm text-gray-500">Overdue first, then by priority and deadline</p>
+              </div>
+              <Link href="/work-orders" className={linkCls}>View all</Link>
+            </div>
+            {openWos.length === 0 ? <p className="text-sm text-gray-500">No open work orders.</p> : <OpenWorkOrdersTable rows={openWos.slice(0, 6)} showProperty />}
+          </Card>
 
           <Card className="mt-8">
             <h2 className="mb-1 text-lg font-semibold">Expense recovery by property</h2>

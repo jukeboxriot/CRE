@@ -11,6 +11,8 @@ import { fmtDate, money, num, pct, titleCase } from "@/lib/format";
 import { Badge, Card, PageHeader, Stat, btnPrimary, btnSecondary, linkCls } from "@/components/ui";
 import { DeleteButton } from "@/components/form";
 import { RecoveryPanel } from "@/components/properties/ChargeBreakdown";
+import { OPEN_STATUSES, sortByUrgency } from "@/lib/work-orders";
+import { OpenWorkOrdersTable } from "@/components/work-orders/OpenWorkOrdersTable";
 import { deleteLease, deleteProperty, deleteUnit } from "../actions";
 
 const leaseTone = { active: "green", upcoming: "blue", expired: "gray" } as const;
@@ -24,6 +26,12 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
   });
   if (!property) notFound();
   const loc = await getPropertyLocation(id);
+  const openWorkOrders = sortByUrgency(
+    await prisma.workOrder.findMany({
+      where: { propertyId: id, status: { in: OPEN_STATUSES } },
+      include: { vendor: { select: { name: true } } },
+    }),
+  );
   const s = summarizeProperty(property);
   const ctx = s.recovery.ctx;
   const now = new Date();
@@ -70,6 +78,20 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
       <div className="mt-6">
         <RecoveryPanel r={s.recovery} editHref={`/properties/${id}/edit`} />
       </div>
+
+      <Card className="mt-6" >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Open work orders</h2>
+            <p className="text-sm text-gray-500">{openWorkOrders.length} open</p>
+          </div>
+          <div className="flex items-center gap-4 text-sm">
+            <Link href={`/work-orders?property=${id}&status=all`} className={linkCls}>View all</Link>
+            <Link href={`/work-orders/new?propertyId=${id}`} className={btnPrimary}>New work order</Link>
+          </div>
+        </div>
+        {openWorkOrders.length === 0 ? <p className="text-sm text-gray-500">No open work orders.</p> : <OpenWorkOrdersTable rows={openWorkOrders} />}
+      </Card>
 
       <div className="mt-8 mb-3 flex items-center justify-between">
         <h2 className="text-xl font-semibold">Units &amp; leases</h2>
