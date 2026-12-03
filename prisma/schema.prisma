@@ -45,15 +45,15 @@ enum LeaseType {
 
 // How a recoverable charge (CAM, insurance, taxes, repairs) is billed to a tenant.
 enum ChargeMethod {
-  PRO_RATA      // property annual budget x pro rata share / 12 (default)
-  FIXED         // fixed monthly amount from the lease
+  PRO_RATA // property annual budget x pro rata share / 12 (default)
+  FIXED // fixed monthly amount from the lease
   NOT_CHARGED
 }
 
 // How a lease limits CAM.
 enum CapType {
   NONE
-  ANNUAL_AMOUNT   // annual CAM charge limited to camCapAmount
+  ANNUAL_AMOUNT // annual CAM charge limited to camCapAmount
   ANNUAL_INCREASE // limit = camCapAmount (base-year annual CAM) grown by camCapIncreasePct per year since camCapBaseYear
 }
 
@@ -64,6 +64,19 @@ enum ChecklistType {
   PREVENTIVE_MAINTENANCE
   COMPLIANCE
   CUSTOM
+}
+
+enum PhotoStage {
+  BEFORE
+  DURING
+  AFTER
+}
+
+enum ChecklistItemType {
+  PASS_FAIL // answer: pass / fail / na
+  TEXT
+  NUMBER
+  PHOTO // at least one photo is the answer
 }
 
 enum SymbolCategory {
@@ -83,11 +96,14 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users         User[]
-  properties    Property[]
-  vendors       Vendor[]
-  workOrders    WorkOrder[]
-  floorPlans    FloorPlan[]
+  users              User[]
+  properties         Property[]
+  vendors            Vendor[]
+  workOrders         WorkOrder[]
+  floorPlans         FloorPlan[]
+  photos             Photo[]
+  checklists         Checklist[]
+  checklistTemplates ChecklistTemplate[]
 }
 
 model User {
@@ -95,94 +111,99 @@ model User {
   organizationId String
   email          String   @unique
   name           String?
-  role           String   // e.g. "property_manager", "admin", "field_tech"
+  role           String // e.g. "property_manager", "admin", "field_tech"
   createdAt      DateTime @default(now())
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  workOrdersCreated WorkOrder[] @relation("WorkOrderCreator")
-  workOrdersAssigned WorkOrder[] @relation("WorkOrderAssignee")
-  workOrderEvents    WorkOrderEvent[]
+  organization        Organization     @relation(fields: [organizationId], references: [id])
+  workOrdersCreated   WorkOrder[]      @relation("WorkOrderCreator")
+  workOrdersAssigned  WorkOrder[]      @relation("WorkOrderAssignee")
+  workOrderEvents     WorkOrderEvent[]
+  photosUploaded      Photo[]
+  checklistsStarted   Checklist[]      @relation("ChecklistStarter")
+  checklistsCompleted Checklist[]      @relation("ChecklistCompleter")
 }
 
 // ==================== PROPERTIES & UNITS ====================
 model Property {
-  id             String   @id @default(uuid())
-  organizationId String
-  name           String
-  address        String
-  city           String
-  state          String
-  zip            String
-  location       Unsupported("geometry(Point, 4326)")? // PostGIS
-  propertyType   String   // retail, restaurant, mixed
-  totalSqFt      Decimal?   // total building sq ft (informational)
+  id              String                                @id @default(uuid())
+  organizationId  String
+  name            String
+  address         String
+  city            String
+  state           String
+  zip             String
+  location        Unsupported("geometry(Point, 4326)")? // PostGIS
+  propertyType    String // retail, restaurant, mixed
+  totalSqFt       Decimal? // total building sq ft (informational)
   // Gross leasable area used for pro rata shares. Null = derive from the sum of unit sq ft.
-  glaOverride    Decimal?
+  glaOverride     Decimal?
   // Annual budgeted operating expenses (USD per YEAR); recovered from tenants per their leases.
   budgetCam       Decimal?
   budgetInsurance Decimal?
   budgetTaxes     Decimal?
   budgetRepairs   Decimal?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt       DateTime                              @default(now())
+  updatedAt       DateTime                              @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id])
   units        Unit[]
   assets       Asset[]
   photos       Photo[]
+  checklists   Checklist[]
   workOrders   WorkOrder[]
   floorPlans   FloorPlan[]
   leases       Lease[]
 }
 
 model Unit {
-  id          String   @id @default(uuid())
-  propertyId  String
-  unitNumber  String
-  name        String?  // e.g. "Suite 101", "Main Dining"
-  sqFt        Decimal?
-  unitType    String?  // restaurant, retail, storage
-  createdAt   DateTime @default(now())
+  id         String   @id @default(uuid())
+  propertyId String
+  unitNumber String
+  name       String? // e.g. "Suite 101", "Main Dining"
+  sqFt       Decimal?
+  unitType   String? // restaurant, retail, storage
+  createdAt  DateTime @default(now())
 
   property   Property    @relation(fields: [propertyId], references: [id])
   leases     Lease[]
   floorPlans FloorPlan[]
   photos     Photo[]
+  checklists Checklist[]
   workOrders WorkOrder[]
 }
 
 // ==================== LEASES (NNN-FOCUSED) ====================
 model Lease {
-  id            String    @id @default(uuid())
-  unitId        String
-  propertyId    String
-  tenantName    String
-  leaseType     LeaseType @default(NNN)
-  startDate     DateTime
-  endDate       DateTime?
-  baseRent      Decimal   // USD per MONTH
+  id                    String       @id @default(uuid())
+  unitId                String
+  propertyId            String
+  tenantName            String
+  leaseType             LeaseType    @default(NNN)
+  startDate             DateTime
+  endDate               DateTime?
+  baseRent              Decimal // USD per MONTH
   // Pro rata share: unit sq ft / property GLA unless this manual override (percent, 0-100) is set.
-  proRataOverridePct Decimal?
+  proRataOverridePct    Decimal?
   // Per-charge billing method. Fixed amounts are USD per MONTH.
-  camMethod            ChargeMethod @default(PRO_RATA)
-  camFixedMonthly      Decimal?
-  insuranceMethod      ChargeMethod @default(PRO_RATA)
+  camMethod             ChargeMethod @default(PRO_RATA)
+  camFixedMonthly       Decimal?
+  insuranceMethod       ChargeMethod @default(PRO_RATA)
   insuranceFixedMonthly Decimal?
-  taxMethod            ChargeMethod @default(PRO_RATA)
-  taxFixedMonthly      Decimal?
-  repairMethod         ChargeMethod @default(PRO_RATA)
-  repairFixedMonthly   Decimal?
+  taxMethod             ChargeMethod @default(PRO_RATA)
+  taxFixedMonthly       Decimal?
+  repairMethod          ChargeMethod @default(PRO_RATA)
+  repairFixedMonthly    Decimal?
   // CAM cap (pro rata CAM only). camCapAmount is annual USD for ANNUAL_AMOUNT, or the base-year annual CAM for ANNUAL_INCREASE.
-  camCapType        CapType @default(NONE)
-  camCapAmount      Decimal?
-  camCapIncreasePct Decimal?
-  camCapBaseYear    Int?
+  camCapType            CapType      @default(NONE)
+  camCapAmount          Decimal?
+  camCapIncreasePct     Decimal?
+  camCapBaseYear        Int?
   // Repairs & maintenance cap (pro rata repairs only), annual USD.
-  repairCapAnnual   Decimal?
-  percentageRent Boolean   @default(false)
-  criticalDates Json?     // flexible store of options, reviews, etc.
-  notes         String?
-  createdAt     DateTime  @default(now())
+  repairCapAnnual       Decimal?
+  percentageRent        Boolean      @default(false)
+  criticalDates         Json? // flexible store of options, reviews, etc.
+  notes                 String?
+  createdAt             DateTime     @default(now())
 
   unit     Unit     @relation(fields: [unitId], references: [id])
   property Property @relation(fields: [propertyId], references: [id])
@@ -190,16 +211,16 @@ model Lease {
 
 // ==================== ASSETS (incl. Rooftop HVAC) ====================
 model Asset {
-  id          String   @id @default(uuid())
-  propertyId  String
-  name        String
-  assetType   String   // HVAC, WalkInCooler, Hood, etc.
-  model       String?
+  id           String                                @id @default(uuid())
+  propertyId   String
+  name         String
+  assetType    String // HVAC, WalkInCooler, Hood, etc.
+  model        String?
   serialNumber String?
-  location    Unsupported("geometry(Point, 4326)")? // rooftop pin
-  installDate DateTime?
-  metadata    Json?    // specs, capacity, etc.
-  createdAt   DateTime @default(now())
+  location     Unsupported("geometry(Point, 4326)")? // rooftop pin
+  installDate  DateTime?
+  metadata     Json? // specs, capacity, etc.
+  createdAt    DateTime                              @default(now())
 
   property Property @relation(fields: [propertyId], references: [id])
   photos   Photo[]
@@ -207,69 +228,91 @@ model Asset {
 
 // ==================== PHOTOS / ATTACHMENTS ====================
 model Photo {
-  id          String   @id @default(uuid())
-  url         String
-  caption     String?
-  takenAt     DateTime @default(now())
-  geotag      Unsupported("geometry(Point, 4326)")?
+  id             String                                @id @default(uuid())
+  organizationId String
+  url            String // served URL of the original: /api/photos/<id>/original
+  storageKey     String // storage adapter key of the original
+  displayKey     String? // ~1600px JPEG for the lightbox
+  thumbKey       String? // ~400px JPEG for grids
+  mimeType       String?
+  sizeBytes      Int?
+  width          Int?
+  height         Int?
+  originalName   String?
+  caption        String?
+  tags           String[]
+  stage          PhotoStage? // before / during / after
+  takenAt        DateTime                              @default(now()) // EXIF DateTimeOriginal when present, else upload time
+  geotag         Unsupported("geometry(Point, 4326)")? // EXIF GPS when present
+  uploadedById   String?
+  createdAt      DateTime                              @default(now())
 
-  propertyId  String?
-  unitId      String?
-  assetId     String?
-  workOrderId String?
+  propertyId      String?
+  unitId          String?
+  assetId         String?
+  workOrderId     String?
   checklistItemId String?
 
-  property     Property?      @relation(fields: [propertyId], references: [id])
-  unit         Unit?          @relation(fields: [unitId], references: [id])
-  asset        Asset?         @relation(fields: [assetId], references: [id])
-  workOrder    WorkOrder?     @relation(fields: [workOrderId], references: [id])
+  organization  Organization   @relation(fields: [organizationId], references: [id])
+  uploadedBy    User?          @relation(fields: [uploadedById], references: [id])
+  property      Property?      @relation(fields: [propertyId], references: [id])
+  unit          Unit?          @relation(fields: [unitId], references: [id])
+  asset         Asset?         @relation(fields: [assetId], references: [id])
+  workOrder     WorkOrder?     @relation(fields: [workOrderId], references: [id])
   checklistItem ChecklistItem? @relation(fields: [checklistItemId], references: [id])
+
+  @@index([organizationId, takenAt])
+  @@index([propertyId])
+  @@index([workOrderId])
+  @@index([checklistItemId])
 }
 
 // ==================== WORK ORDERS ====================
 model WorkOrder {
-  id              String           @id @default(uuid())
-  organizationId  String
-  propertyId      String
-  unitId          String?
-  title           String
-  description     String?
-  status          WorkOrderStatus  @default(OPEN)
-  priority        WorkOrderPriority @default(MEDIUM)
-  locationPin     Unsupported("geometry(Point, 4326)")? // satellite pin
-  locationDescription String?
-  category        String?   // trade / type of work, e.g. "HVAC", "Plumbing"
-  nteAmount       Decimal?
-  dueDate         DateTime?
-  scheduledDate   DateTime? // when the work is scheduled to happen
+  id                     String                                @id @default(uuid())
+  organizationId         String
+  propertyId             String
+  unitId                 String?
+  title                  String
+  description            String?
+  status                 WorkOrderStatus                       @default(OPEN)
+  priority               WorkOrderPriority                     @default(MEDIUM)
+  locationPin            Unsupported("geometry(Point, 4326)")? // satellite pin
+  locationDescription    String?
+  category               String? // trade / type of work, e.g. "HVAC", "Plumbing"
+  nteAmount              Decimal?
+  dueDate                DateTime?
+  scheduledDate          DateTime? // when the work is scheduled to happen
   vendorResponseDeadline DateTime?
-  createdById     String
-  assignedToId    String?
-  vendorId        String?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  createdById            String
+  assignedToId           String?
+  vendorId               String?
+  createdAt              DateTime                              @default(now())
+  updatedAt              DateTime                              @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  property     Property     @relation(fields: [propertyId], references: [id])
-  unit         Unit?        @relation(fields: [unitId], references: [id])
-  createdBy    User         @relation("WorkOrderCreator", fields: [createdById], references: [id])
-  assignedTo   User?        @relation("WorkOrderAssignee", fields: [assignedToId], references: [id])
-  vendor       Vendor?      @relation(fields: [vendorId], references: [id])
-  photos       Photo[]
-  bids         Bid[]
-  events       WorkOrderEvent[]
+  organization   Organization     @relation(fields: [organizationId], references: [id])
+  property       Property         @relation(fields: [propertyId], references: [id])
+  unit           Unit?            @relation(fields: [unitId], references: [id])
+  createdBy      User             @relation("WorkOrderCreator", fields: [createdById], references: [id])
+  assignedTo     User?            @relation("WorkOrderAssignee", fields: [assignedToId], references: [id])
+  vendor         Vendor?          @relation(fields: [vendorId], references: [id])
+  photos         Photo[]
+  bids           Bid[]
+  events         WorkOrderEvent[]
+  checklists     Checklist[] // runs attached to this work order
+  checklistItems ChecklistItem[]  @relation("ChecklistItemWorkOrder") // items it was spawned from
 }
 
 // Activity log: status changes (with timestamps), notes, bid actions.
 model WorkOrderEvent {
-  id          String               @id @default(uuid())
+  id          String             @id @default(uuid())
   workOrderId String
   type        WorkOrderEventType
   fromStatus  WorkOrderStatus?
   toStatus    WorkOrderStatus?
   message     String?
   createdById String?
-  createdAt   DateTime             @default(now())
+  createdAt   DateTime           @default(now())
 
   workOrder WorkOrder @relation(fields: [workOrderId], references: [id])
   createdBy User?     @relation(fields: [createdById], references: [id])
@@ -278,14 +321,14 @@ model WorkOrderEvent {
 }
 
 model Bid {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   workOrderId String
   vendorId    String
   amount      Decimal?
   notes       String?
-  status      String   // requested, submitted, accepted, rejected
+  status      String // requested, submitted, accepted, rejected
   submittedAt DateTime?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
 
   workOrder WorkOrder @relation(fields: [workOrderId], references: [id])
   vendor    Vendor    @relation(fields: [vendorId], references: [id])
@@ -293,7 +336,7 @@ model Bid {
 
 // ==================== VENDORS ====================
 model Vendor {
-  id             String   @id @default(uuid())
+  id             String    @id @default(uuid())
   organizationId String
   name           String
   contactName    String?
@@ -302,7 +345,7 @@ model Vendor {
   specialties    String[] // e.g. ["HVAC", "Plumbing", "Kitchen Equipment"]
   rating         Decimal?
   coiExpiry      DateTime?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime  @default(now())
 
   organization Organization @relation(fields: [organizationId], references: [id])
   workOrders   WorkOrder[]
@@ -310,72 +353,137 @@ model Vendor {
 }
 
 // ==================== CHECKLISTS ====================
-model Checklist {
-  id          String        @id @default(uuid())
-  propertyId  String?
-  unitId      String?
-  name        String
-  type        ChecklistType
-  completedAt DateTime?
-  createdAt   DateTime      @default(now())
+// Templates are reusable definitions; a Checklist is one run of a template against a property
+// (optionally a unit and/or a work order). Items are copied from the template when the run starts,
+// so editing a template never changes past runs.
+model ChecklistTemplate {
+  id             String        @id @default(uuid())
+  organizationId String
+  name           String
+  description    String?
+  type           ChecklistType
+  active         Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
-  items ChecklistItem[]
+  organization Organization            @relation(fields: [organizationId], references: [id])
+  items        ChecklistTemplateItem[]
+  checklists   Checklist[]
+}
+
+model ChecklistTemplateItem {
+  id            String            @id @default(uuid())
+  templateId    String
+  order         Int
+  description   String
+  itemType      ChecklistItemType @default(PASS_FAIL)
+  requiresPhoto Boolean           @default(false)
+  numberUnit    String? // e.g. "°F", "%"
+  numberMin     Decimal?
+  numberMax     Decimal?
+
+  template ChecklistTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  items    ChecklistItem[]
+
+  @@index([templateId, order])
+}
+
+model Checklist {
+  id             String        @id @default(uuid())
+  organizationId String
+  templateId     String?
+  propertyId     String?
+  unitId         String?
+  workOrderId    String? // a checklist run as part of a work order
+  name           String
+  type           ChecklistType
+  notes          String?
+  startedById    String?
+  completedById  String?
+  completedAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id])
+  template     ChecklistTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  property     Property?          @relation(fields: [propertyId], references: [id])
+  unit         Unit?              @relation(fields: [unitId], references: [id])
+  workOrder    WorkOrder?         @relation(fields: [workOrderId], references: [id])
+  startedBy    User?              @relation("ChecklistStarter", fields: [startedById], references: [id])
+  completedBy  User?              @relation("ChecklistCompleter", fields: [completedById], references: [id])
+  items        ChecklistItem[]
+
+  @@index([organizationId, createdAt])
+  @@index([propertyId])
 }
 
 model ChecklistItem {
-  id          String   @id @default(uuid())
-  checklistId String
-  description String
-  requiresPhoto Boolean @default(false)
-  status      String?  // pass, fail, na
-  notes       String?
-  order       Int
+  id             String            @id @default(uuid())
+  checklistId    String
+  templateItemId String?
+  description    String
+  itemType       ChecklistItemType @default(PASS_FAIL)
+  requiresPhoto  Boolean           @default(false)
+  status         String? // pass, fail, na (PASS_FAIL items)
+  textValue      String? // TEXT items
+  numberValue    Decimal? // NUMBER items
+  numberUnit     String?
+  numberMin      Decimal?
+  numberMax      Decimal?
+  notes          String?
+  order          Int
+  answeredAt     DateTime?
+  workOrderId    String? // work order spawned from this item
 
-  checklist Checklist @relation(fields: [checklistId], references: [id])
-  photos    Photo[]
+  checklist    Checklist              @relation(fields: [checklistId], references: [id], onDelete: Cascade)
+  templateItem ChecklistTemplateItem? @relation(fields: [templateItemId], references: [id], onDelete: SetNull)
+  workOrder    WorkOrder?             @relation("ChecklistItemWorkOrder", fields: [workOrderId], references: [id], onDelete: SetNull)
+  photos       Photo[]
+
+  @@index([checklistId, order])
 }
 
 // ==================== FLOOR PLANS & MEP SYMBOLS ====================
 model FloorPlan {
-  id          String   @id @default(uuid())
+  id             String   @id @default(uuid())
   organizationId String
-  propertyId  String
-  unitId      String?
-  name        String
-  version     Int      @default(1)
+  propertyId     String
+  unitId         String?
+  name           String
+  version        Int      @default(1)
   // Store plan as JSON geometry (walls, dimensions) or SVG/PDF reference
-  geometry    Json?    // walls, doors, windows, dimensions
-  imageUrl    String?  // rendered 2D image
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  geometry       Json? // walls, doors, windows, dimensions
+  imageUrl       String? // rendered 2D image
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  property     Property     @relation(fields: [propertyId], references: [id])
-  unit         Unit?        @relation(fields: [unitId], references: [id])
+  organization  Organization   @relation(fields: [organizationId], references: [id])
+  property      Property       @relation(fields: [propertyId], references: [id])
+  unit          Unit?          @relation(fields: [unitId], references: [id])
   placedSymbols PlacedSymbol[]
 }
 
 model SymbolLibrary {
-  id          String         @id @default(uuid())
-  name        String         // e.g. "Walk-in Cooler", "3-Compartment Sink"
-  category    SymbolCategory
-  svgPath     String?        // or icon reference
-  defaultWidth Decimal?
-  defaultHeight Decimal?
-  isRestaurantSpecific Boolean @default(true)
-  metadata    Json?
+  id                   String         @id @default(uuid())
+  name                 String // e.g. "Walk-in Cooler", "3-Compartment Sink"
+  category             SymbolCategory
+  svgPath              String? // or icon reference
+  defaultWidth         Decimal?
+  defaultHeight        Decimal?
+  isRestaurantSpecific Boolean        @default(true)
+  metadata             Json?
 
   placements PlacedSymbol[]
 }
 
 model PlacedSymbol {
-  id            String   @id @default(uuid())
+  id            String  @id @default(uuid())
   floorPlanId   String
   symbolId      String
-  x             Decimal  // position on plan
+  x             Decimal // position on plan
   y             Decimal
-  rotation      Decimal  @default(0)
-  scale         Decimal  @default(1)
+  rotation      Decimal @default(0)
+  scale         Decimal @default(1)
   label         String?
   notes         String?
   linkedAssetId String?
