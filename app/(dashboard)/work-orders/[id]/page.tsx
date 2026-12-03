@@ -78,6 +78,11 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
     { organizationId: org.id, propertyId: wo.propertyId, workOrderId: null, workOrderLinks: { none: { workOrderId: id } } },
     { take: 200, newestFirst: true },
   );
+  const [ownedPhotos, linkedPhotos] = await Promise.all([prisma.photo.count({ where: { workOrderId: id } }), prisma.workOrderPhoto.count({ where: { workOrderId: id } })]);
+  const photoNote = [
+    ownedPhotos ? `${ownedPhotos} photo${ownedPhotos === 1 ? "" : "s"} uploaded to this work order will be deleted (unless another work order links ${ownedPhotos === 1 ? "it" : "them"})` : "",
+    linkedPhotos ? `${linkedPhotos} linked photo${linkedPhotos === 1 ? " is" : "s are"} NOT deleted: ${linkedPhotos === 1 ? "it stays" : "they stay"} on the property, unit or checklist they came from` : "",
+  ].filter(Boolean).join("; ");
   const overdue = isOverdue(wo);
   const open = isOpenStatus(wo.status);
   const enteredAt = new Map<WoStatus, Date>();
@@ -106,7 +111,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
           <>
             <Link href={`/checklists/new?propertyId=${wo.property.id}&workOrderId=${id}`} className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Run checklist</Link>
             <Link href={`/work-orders/${id}/edit`} className={btnPrimary}>Edit</Link>
-            <DeleteButton action={deleteWorkOrder.bind(null, id)} confirmMessage={`Delete work order "${wo.title}", its bids and activity?`} label="Delete" />
+            <DeleteButton action={deleteWorkOrder.bind(null, id)} confirmMessage={`Delete work order "${wo.title}", its bids and activity?${photoNote ? `\n\nPhotos: ${photoNote}.` : ""}`} label="Delete" />
           </>
         }
       />
