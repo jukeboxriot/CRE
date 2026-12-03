@@ -26,6 +26,16 @@ enum WorkOrderPriority {
   EMERGENCY
 }
 
+enum WorkOrderEventType {
+  CREATED
+  UPDATED
+  STATUS_CHANGE
+  NOTE
+  BID_ADDED
+  BID_ACCEPTED
+  BID_REJECTED
+}
+
 enum LeaseType {
   NNN
   MODIFIED_GROSS
@@ -91,6 +101,7 @@ model User {
   organization Organization @relation(fields: [organizationId], references: [id])
   workOrdersCreated WorkOrder[] @relation("WorkOrderCreator")
   workOrdersAssigned WorkOrder[] @relation("WorkOrderAssignee")
+  workOrderEvents    WorkOrderEvent[]
 }
 
 // ==================== PROPERTIES & UNITS ====================
@@ -227,8 +238,10 @@ model WorkOrder {
   priority        WorkOrderPriority @default(MEDIUM)
   locationPin     Unsupported("geometry(Point, 4326)")? // satellite pin
   locationDescription String?
+  category        String?   // trade / type of work, e.g. "HVAC", "Plumbing"
   nteAmount       Decimal?
   dueDate         DateTime?
+  scheduledDate   DateTime? // when the work is scheduled to happen
   vendorResponseDeadline DateTime?
   createdById     String
   assignedToId    String?
@@ -244,6 +257,24 @@ model WorkOrder {
   vendor       Vendor?      @relation(fields: [vendorId], references: [id])
   photos       Photo[]
   bids         Bid[]
+  events       WorkOrderEvent[]
+}
+
+// Activity log: status changes (with timestamps), notes, bid actions.
+model WorkOrderEvent {
+  id          String               @id @default(uuid())
+  workOrderId String
+  type        WorkOrderEventType
+  fromStatus  WorkOrderStatus?
+  toStatus    WorkOrderStatus?
+  message     String?
+  createdById String?
+  createdAt   DateTime             @default(now())
+
+  workOrder WorkOrder @relation(fields: [workOrderId], references: [id])
+  createdBy User?     @relation(fields: [createdById], references: [id])
+
+  @@index([workOrderId, createdAt])
 }
 
 model Bid {
