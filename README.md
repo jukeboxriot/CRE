@@ -76,6 +76,18 @@ Drivers (`SMS_DRIVER`):
   to `POST {SMS_WEBHOOK_BASE_URL}/api/sms/inbound`. Delivery receipts arrive at `/api/sms/status`. Both endpoints
   require a valid `X-Twilio-Signature`.
 
+## Accounting
+
+`/accounting` (sidebar → Accounting) covers budgets, rent rolls, reporting, receivables and CAM reconciliation for NNN leases.
+
+- **Budgets** (`/accounting/budgets`): annual operating budget per property, monthly amounts by GL category, each line recoverable or not. You can create one blank, from the property's annual budgets, or by copying last year's with an increase %. Budget vs actual comes from `Expense` rows, and completed work orders can post their cost as an expense. "Use for lease estimates" writes the budget's pools back to the property, which drives the monthly CAM, tax and insurance estimates.
+- **Rent roll** (`/accounting/rent-rolls`): portfolio or per-property view as of any date. Includes vacant suites, expiring status (12 months or less), occupancy and WALT, with CSV export.
+- **Reporting** (`/accounting/reporting`): operating statement (accrual basis), NOI, budget variance, lease expirations and AR aging, with property and date filters and CSV export (`/api/accounting/export?report=...`).
+- **Receivables** (`/accounting/receivables`): record payments, view tenant ledgers, and post monthly charges. Posting is idempotent per lease, type and month.
+- **CAM reconciliation** (`/accounting/cam-reconciliation`): annual per-property reconciliation of actual recoverable expenses against the estimates billed. Uses pro rata share, gross-up of variable expenses, admin fee, base year or expense stop, cumulative or non-cumulative caps on controllable expenses, and per-lease exclusions. Recovery terms live on the lease (lease page → Recovery terms). The flow is Draft (live numbers) → Finalized (frozen) → Billed (CAM true-up charges). Each tenant gets a printable statement.
+
+Money is stored and computed in integer cents; percentages are exact rationals (`lib/accounting/money.ts`). The math lives in pure, unit-tested modules under `lib/accounting/`. To reseed only the accounting data: `psql "$DATABASE_URL" -f scripts/reset-accounting.sql && npx tsx scripts/seed-accounting.ts`.
+
 ## Project Structure
 ```
 app/                  # Next.js App Router
