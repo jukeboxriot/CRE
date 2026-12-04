@@ -28,6 +28,10 @@ import { loadConversations } from "@/lib/sms/queries";
 import { formatPhone, isE164 } from "@/lib/sms/phone";
 import { leaseState } from "@/lib/calc";
 import { archiveConversation, sendReply, startWorkOrderText } from "../../messages/actions";
+import { postWorkOrderCost } from "../../accounting/actions";
+import { CATEGORY, GL_CATEGORIES } from "@/lib/accounting/categories";
+import { fmtCents } from "@/lib/accounting/money";
+import { todayIso } from "@/lib/accounting/dates";
 
 const fmtDateTime = (d: Date) =>
   `${d.toLocaleString("en-US", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} UTC`;
@@ -67,6 +71,7 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
       assignedTo: { select: { name: true, email: true } },
       createdBy: { select: { name: true, email: true } },
       bids: { orderBy: { createdAt: "asc" }, include: { vendor: { select: { name: true } } } },
+      expenses: { orderBy: { date: "asc" } },
       events: { orderBy: { createdAt: "desc" }, include: { createdBy: { select: { name: true, email: true } } } },
     },
   });
@@ -269,6 +274,37 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
       />
 
       {/* Bids */}
+      <Card className="mt-6" data-testid="wo-costs">
+        <h2 className="mb-1 text-lg font-semibold">Cost (accounting)</h2>
+        <p className="mb-3 text-sm text-gray-500">
+          Completed work can post its cost as an actual expense: it shows in budget vs actual and the operating statement, and recoverable costs join the CAM reconciliation pool.
+        </p>
+        {wo.expenses.length > 0 && (
+          <ul className="mb-4 space-y-1 text-sm">
+            {wo.expenses.map((e) => (
+              <li key={e.id} data-testid="wo-expense">
+                {fmtDate(e.date)} · {CATEGORY[e.category].label} · <strong>{fmtCents(e.amountCents)}</strong> {e.recoverable ? <Badge tone="blue">Recoverable</Badge> : <Badge>Non-recoverable</Badge>}{" "}
+                <Link href={`/accounting/expenses?propertyId=${wo.propertyId}`} className={linkCls}>Expenses</Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        {wo.status === "COMPLETED" ? (
+          <Form action={postWorkOrderCost.bind(null, wo.id)} className="max-w-3xl">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+              <Field label="Amount (USD)" name="amount" required defaultValue={(() => { const b = wo.bids.find((x) => x.status === "accepted" && x.amount != null); const v = b?.amount ?? wo.nteAmount; return v != null ? Number(v).toFixed(2) : ""; })()} />
+              <Field label="Invoice date" name="date" type="date" required defaultValue={todayIso()} />
+              <SelectField label="GL category" name="category" defaultValue={wo.category === "Landscaping" ? "LANDSCAPING" : "REPAIRS_MAINTENANCE"} options={GL_CATEGORIES.map((c) => ({ value: c, label: CATEGORY[c].label }))} />
+              <Field label="Invoice #" name="invoiceNumber" />
+            </div>
+            <CheckboxField label="Recoverable from tenants (common area)" name="recoverable" defaultChecked={!wo.unitId} hint={wo.unitId ? "In-suite work is usually the tenant's cost under an NNN lease." : undefined} />
+            <SubmitButton pendingText="Posting…">{wo.expenses.length ? "Post another cost" : "Post cost to accounting"}</SubmitButton>
+          </Form>
+        ) : (
+          !wo.expenses.length && <p className="text-sm text-gray-500">Available once the work order is completed.</p>
+        )}
+      </Card>
+
       <Card className="mt-6">
         <h2 className="mb-1 text-lg font-semibold">Vendor bids</h2>
         <p className="mb-4 text-sm text-gray-500">
