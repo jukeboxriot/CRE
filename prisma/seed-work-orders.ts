@@ -8,12 +8,12 @@ import type { PrismaClient, WorkOrderPriority as P, WorkOrderStatus as S } from 
  */
 
 const vendors = [
-  { name: "Capital City Mechanical", contactName: "Dana Ortiz", email: "dispatch@capitalcitymech.example", phone: "(512) 555-0142", specialties: ["HVAC", "Refrigeration"], rating: 4.6, coi: 200 },
-  { name: "Hill Country Plumbing & Drain", contactName: "Marcus Bell", email: "service@hillcountryplumbing.example", phone: "(512) 555-0177", specialties: ["Plumbing", "Grease Trap"], rating: 4.4, coi: 120 },
-  { name: "Brightline Electric", contactName: "Priya Nair", email: "jobs@brightlineelectric.example", phone: "(210) 555-0108", specialties: ["Electrical", "Lighting"], rating: 4.8, coi: 300 },
-  { name: "Flame Guard Hood & Duct", contactName: "Tom Reyes", email: "office@flameguardhood.example", phone: "(210) 555-0163", specialties: ["Kitchen Exhaust / Hood", "Fire Suppression"], rating: 4.5, coi: 25 },
-  { name: "Summit Roofing Co.", contactName: "Alicia Park", email: "estimates@summitroofing.example", phone: "(480) 555-0194", specialties: ["Roofing"], rating: 4.2, coi: -15 }, // COI expired
-  { name: "GreenEdge Landscape", contactName: "Luis Moreno", email: "crew@greenedge.example", phone: "(843) 555-0121", specialties: ["Landscaping", "Irrigation"], rating: 4.0, coi: 180 },
+  { name: "Capital City Mechanical", contactName: "Dana Ortiz", email: "dispatch@capitalcitymech.example", phone: "+15125550142", specialties: ["HVAC", "Refrigeration"], rating: 4.6, coi: 200 },
+  { name: "Hill Country Plumbing & Drain", contactName: "Marcus Bell", email: "service@hillcountryplumbing.example", phone: "+15125550177", specialties: ["Plumbing", "Grease Trap"], rating: 4.4, coi: 120 },
+  { name: "Brightline Electric", contactName: "Priya Nair", email: "jobs@brightlineelectric.example", phone: "+12105550108", specialties: ["Electrical", "Lighting"], rating: 4.8, coi: 300 },
+  { name: "Flame Guard Hood & Duct", contactName: "Tom Reyes", email: "office@flameguardhood.example", phone: "+12105550163", specialties: ["Kitchen Exhaust / Hood", "Fire Suppression"], rating: 4.5, coi: 25 },
+  { name: "Summit Roofing Co.", contactName: "Alicia Park", email: "estimates@summitroofing.example", phone: "+14805550194", specialties: ["Roofing"], rating: 4.2, coi: -15 }, // COI expired
+  { name: "GreenEdge Landscape", contactName: "Luis Moreno", email: "crew@greenedge.example", phone: "+18435550121", specialties: ["Landscaping", "Irrigation"], rating: 4.0, coi: 180 },
 ];
 
 type Bid = { vendor: string; amount?: number; status: "requested" | "submitted" | "accepted" | "rejected"; notes?: string; daysAgo: number };
