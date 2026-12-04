@@ -108,6 +108,11 @@ model Organization {
   conversations      Conversation[]
   messages           Message[]
   smsOptOuts         SmsOptOut[]
+  budgets            Budget[]
+  expenses           Expense[]
+  tenantCharges      TenantCharge[]
+  payments           Payment[]
+  camReconciliations CamReconciliation[]
 }
 
 model User {
@@ -150,17 +155,22 @@ model Property {
   createdAt       DateTime                              @default(now())
   updatedAt       DateTime                              @updatedAt
 
-  organization  Organization   @relation(fields: [organizationId], references: [id])
-  units         Unit[]
-  assets        Asset[]
-  hvacUnits     HvacUnit[]
-  photos        Photo[]
-  checklists    Checklist[]
-  workOrders    WorkOrder[]
-  floorPlans    FloorPlan[]
-  leases        Lease[]
-  conversations Conversation[]
-  messages      Message[]
+  organization       Organization        @relation(fields: [organizationId], references: [id])
+  units              Unit[]
+  assets             Asset[]
+  hvacUnits          HvacUnit[]
+  photos             Photo[]
+  checklists         Checklist[]
+  workOrders         WorkOrder[]
+  floorPlans         FloorPlan[]
+  leases             Lease[]
+  conversations      Conversation[]
+  messages           Message[]
+  budgets            Budget[]
+  expenses           Expense[]
+  tenantCharges      TenantCharge[]
+  payments           Payment[]
+  camReconciliations CamReconciliation[]
 }
 
 model Unit {
@@ -211,13 +221,18 @@ model Lease {
   // Repairs & maintenance cap (pro rata repairs only), annual USD.
   repairCapAnnual       Decimal?
   percentageRent        Boolean      @default(false)
+  securityDeposit       Decimal? // USD held
   criticalDates         Json? // flexible store of options, reviews, etc.
   notes                 String?
   createdAt             DateTime     @default(now())
 
-  unit     Unit            @relation(fields: [unitId], references: [id])
-  property Property        @relation(fields: [propertyId], references: [id])
-  contacts TenantContact[]
+  unit          Unit                    @relation(fields: [unitId], references: [id])
+  property      Property                @relation(fields: [propertyId], references: [id])
+  contacts      TenantContact[]
+  recoveryTerms LeaseRecoveryTerms?
+  charges       TenantCharge[]
+  payments      Payment[]
+  camReconLines CamReconciliationLine[]
 }
 
 // ==================== ASSETS (incl. Rooftop HVAC) ====================
@@ -325,6 +340,7 @@ model WorkOrder {
   reportedBy     TenantContact?   @relation("WorkOrderReporter", fields: [reportedByContactId], references: [id], onDelete: SetNull)
   conversations  Conversation[]
   messages       Message[]
+  expenses       Expense[] // actual costs posted to accounting from this work order
 }
 
 // Activity log: status changes (with timestamps), notes, bid actions.
@@ -377,6 +393,7 @@ model Vendor {
   bids          Bid[]
   conversations Conversation[]
   messages      Message[]
+  expenses      Expense[]
 }
 
 // ==================== CHECKLISTS ====================
@@ -723,4 +740,216 @@ model Message {
   @@index([conversationId, createdAt])
   @@index([workOrderId])
   @@index([propertyId])
+}
+
+// ==================== ACCOUNTING ====================
+// All money in this section is INTEGER CENTS (Int) so sums never drift. Percentages are Decimal.
+
+// General-ledger operating expense categories. lib/accounting/categories.ts maps each one to a recovery pool
+// (CAM / repairs / taxes / insurance or none) and flags controllable / variable for caps and gross-up.
+enum GlCategory {
+  LANDSCAPING
+  SNOW_REMOVAL
+  PARKING_LOT
+  COMMON_UTILITIES
+  SECURITY
+  JANITORIAL
+  REPAIRS_MAINTENANCE
+  INSURANCE
+  REAL_ESTATE_TAXES
+  MANAGEMENT_FEE
+  ADMIN_FEE
+  NON_RECOVERABLE
+}
+
+// Annual operating budget for one property.
+model Budget {
+  id             String   @id @default(uuid())
+  organizationId String
+  propertyId     String
+  year           Int
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  property     Property     @relation(fields: [propertyId], references: [id])
+  lines        BudgetLine[]
+
+  @@unique([propertyId, year])
+}
+
+model BudgetLine {
+  id           String     @id @default(uuid())
+  budgetId     String
+  order        Int        @default(0)
+  category     GlCategory
+  description  String?
+  recoverable  Boolean    @default(true)
+  monthlyCents Int[] // exactly 12 entries, Jan..Dec
+
+  budget Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@index([budgetId, order])
+}
+
+// Actual operating expense (an invoice or accrual). Optionally the cost of a work order.
+model Expense {
+  id             String     @id @default(uuid())
+  organizationId String
+  propertyId     String
+  date           DateTime // UTC midnight
+  category       GlCategory
+  description    String
+  amountCents    Int
+  recoverable    Boolean    @default(true)
+  vendorId       String?
+  workOrderId    String?
+  invoiceNumber  String?
+  createdAt      DateTime   @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  property     Property     @relation(fields: [propertyId], references: [id])
+  vendor       Vendor?      @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  workOrder    WorkOrder?   @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+
+  @@index([propertyId, date])
+  @@index([workOrderId])
+}
+
+enum TenantChargeType {
+  BASE_RENT
+  CAM
+  INSURANCE
+  TAXES
+  REPAIRS
+  CAM_TRUE_UP
+  LATE_FEE
+  OTHER
+}
+
+// A receivable billed to a tenant (monthly rent and recovery estimates, reconciliation true-ups, fees).
+// Negative amounts are credits.
+model TenantCharge {
+  id                  String           @id @default(uuid())
+  organizationId      String
+  propertyId          String
+  leaseId             String
+  type                TenantChargeType
+  period              DateTime? // first of the billed month (monthly charges); null for one-off charges
+  dueDate             DateTime
+  amountCents         Int
+  description         String?
+  camReconciliationId String?
+  createdAt           DateTime         @default(now())
+
+  organization      Organization       @relation(fields: [organizationId], references: [id])
+  property          Property           @relation(fields: [propertyId], references: [id])
+  lease             Lease              @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+  camReconciliation CamReconciliation? @relation(fields: [camReconciliationId], references: [id], onDelete: SetNull)
+
+  @@unique([leaseId, type, period])
+  @@index([propertyId, dueDate])
+}
+
+// Money received from a tenant. Applied to the oldest open charges first (FIFO) for AR aging.
+model Payment {
+  id             String   @id @default(uuid())
+  organizationId String
+  propertyId     String
+  leaseId        String
+  date           DateTime
+  amountCents    Int
+  method         String? // ach, check, wire, card
+  reference      String?
+  notes          String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  property     Property     @relation(fields: [propertyId], references: [id])
+  lease        Lease        @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+
+  @@index([leaseId, date])
+}
+
+enum StopType {
+  NONE
+  BASE_YEAR // tenant pays its share of the increase over base-year expenses
+  EXPENSE_STOP // tenant pays its share of expenses above a $/sq ft stop
+}
+
+enum ReconCapType {
+  NONE
+  CUMULATIVE // limit = base amount x (1 + pct)^(year - base year); unused increases carry forward
+  NON_CUMULATIVE // limit = prior year's controllable charge x (1 + pct)
+  FIXED_AMOUNT // annual dollar limit
+}
+
+// How the lease reconciles operating expenses at year end. Which pools are reconciled comes from the
+// lease's existing charge methods (PRO_RATA = reconciled; FIXED = flat, not reconciled; NOT_CHARGED = excluded),
+// and the share from the lease's pro rata share (override or sq ft / GLA).
+model LeaseRecoveryTerms {
+  id                         String       @id @default(uuid())
+  leaseId                    String       @unique
+  grossUpPct                 Decimal? // e.g. 95: variable expenses grossed up to this occupancy; null = no gross-up
+  adminFeePct                Decimal? // e.g. 15: admin fee on recoverable CAM + repairs
+  adminFeeOnTaxesInsurance   Boolean      @default(false)
+  stopType                   StopType     @default(NONE)
+  baseYear                   Int?
+  baseYearAmountCents        Int? // property's recoverable expenses in the base year (100% occupancy)
+  expenseStopPsfCents        Int? // cents per sq ft per year
+  capType                    ReconCapType @default(NONE)
+  capPct                     Decimal?
+  capBaseYear                Int?
+  capBaseAmountCents         Int? // tenant's controllable CAM in the base year (cumulative) or the dollar cap (fixed)
+  priorYearControllableCents Int? // tenant's controllable CAM charged last year (non-cumulative)
+  excludedCategories         GlCategory[]
+  notes                      String?
+  updatedAt                  DateTime     @updatedAt
+
+  lease Lease @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+}
+
+enum ReconStatus {
+  DRAFT
+  FINALIZED
+  BILLED
+}
+
+model CamReconciliation {
+  id             String      @id @default(uuid())
+  organizationId String
+  propertyId     String
+  year           Int
+  status         ReconStatus @default(DRAFT)
+  notes          String?
+  finalizedAt    DateTime?
+  billedAt       DateTime?
+  snapshot       Json? // property pools at finalize time
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organization Organization            @relation(fields: [organizationId], references: [id])
+  property     Property                @relation(fields: [propertyId], references: [id])
+  lines        CamReconciliationLine[]
+  charges      TenantCharge[]
+
+  @@unique([propertyId, year])
+}
+
+// One tenant's result, frozen when the reconciliation is finalized.
+model CamReconciliationLine {
+  id               String   @id @default(uuid())
+  reconciliationId String
+  leaseId          String
+  recoverableCents Int
+  estimatesCents   Int
+  balanceCents     Int // positive = tenant owes, negative = credit
+  detail           Json
+  createdAt        DateTime @default(now())
+
+  reconciliation CamReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Cascade)
+  lease          Lease             @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+
+  @@unique([reconciliationId, leaseId])
 }
