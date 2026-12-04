@@ -51,6 +51,7 @@ export default async function EditLeasePage({
           camCapBaseYear: lease.camCapBaseYear,
           repairCapAnnual: numOrNull(lease.repairCapAnnual),
           percentageRent: lease.percentageRent,
+          securityDeposit: lease.securityDeposit?.toString() ?? null,
           criticalDates: criticalDatesToText(lease.criticalDates),
           notes: lease.notes,
         }}

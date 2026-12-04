@@ -82,13 +82,20 @@ export async function updateProperty(id: string, _prev: FormState, fd: FormData)
 
 export async function deleteProperty(id: string, _prev: FormState, _fd: FormData): Promise<FormState> {
   if (!(await ownedProperty(id))) return { error: "Property not found." };
-  const [assets, hvac, photos, workOrders, floorPlans, checklists] = await Promise.all([
+  const [assets, hvac, photos, workOrders, floorPlans, checklists, accounting] = await Promise.all([
     prisma.asset.count({ where: { propertyId: id } }),
     prisma.hvacUnit.count({ where: { propertyId: id } }),
     prisma.photo.count({ where: { propertyId: id } }),
     prisma.workOrder.count({ where: { propertyId: id } }),
     prisma.floorPlan.count({ where: { propertyId: id } }),
     prisma.checklist.count({ where: { propertyId: id } }),
+    Promise.all([
+      prisma.budget.count({ where: { propertyId: id } }),
+      prisma.expense.count({ where: { propertyId: id } }),
+      prisma.tenantCharge.count({ where: { propertyId: id } }),
+      prisma.payment.count({ where: { propertyId: id } }),
+      prisma.camReconciliation.count({ where: { propertyId: id } }),
+    ]).then((xs) => xs.reduce((a, b) => a + b, 0)),
   ]);
   const blockers = [
     assets && `${assets} asset(s)`,
@@ -97,6 +104,7 @@ export async function deleteProperty(id: string, _prev: FormState, _fd: FormData
     photos && `${photos} photo(s)`,
     workOrders && `${workOrders} work order(s)`,
     floorPlans && `${floorPlans} floor plan(s)`,
+    accounting && `${accounting} accounting record(s) (budgets, expenses, charges, payments, reconciliations)`,
   ].filter(Boolean);
   if (blockers.length) {
     return { error: `Can't delete: this property still has ${blockers.join(", ")}. Remove those first.` };
@@ -134,15 +142,17 @@ export async function updateUnit(propertyId: string, unitId: string, _prev: Form
 
 export async function deleteUnit(propertyId: string, unitId: string, _prev: FormState, _fd: FormData): Promise<FormState> {
   if (!(await ownedUnit(propertyId, unitId))) return { error: "Unit not found." };
-  const [hvac, photos, workOrders, floorPlans, checklists] = await Promise.all([
+  const [hvac, photos, workOrders, floorPlans, checklists, ledger] = await Promise.all([
     prisma.hvacUnit.count({ where: { unitId } }),
     prisma.photo.count({ where: { unitId } }),
     prisma.workOrder.count({ where: { unitId } }),
     prisma.floorPlan.count({ where: { unitId } }),
     prisma.checklist.count({ where: { unitId } }),
+    Promise.all([prisma.tenantCharge.count({ where: { lease: { unitId } } }), prisma.payment.count({ where: { lease: { unitId } } })]).then(([a, b]) => a + b),
   ]);
   const blockers = [
     hvac && `${hvac} HVAC unit(s) serving it`,
+    ledger && `leases with ${ledger} charge/payment record(s)`,
     checklists && `${checklists} checklist(s)`,
     photos && `${photos} photo(s)`,
     workOrders && `${workOrders} work order(s)`,
@@ -184,6 +194,7 @@ function leaseData(d: z.infer<typeof leaseSchema>) {
     camCapBaseYear: capIncrease ? d.camCapBaseYear ?? null : null,
     repairCapAnnual: d.repairCapAnnual ?? null,
     percentageRent: d.percentageRent,
+    securityDeposit: d.securityDeposit ?? null,
     criticalDates: cd.ok && cd.value.length ? cd.value : undefined,
     notes: d.notes ?? null,
   };
@@ -228,6 +239,8 @@ export async function deleteLease(
   _fd: FormData,
 ): Promise<FormState> {
   if (!(await ownedUnit(propertyId, unitId))) return { error: "Unit not found." };
+  const [charges, payments] = await Promise.all([prisma.tenantCharge.count({ where: { leaseId } }), prisma.payment.count({ where: { leaseId } })]);
+  if (charges || payments) return { error: `Can't delete: this lease has ${charges} charge(s) and ${payments} payment(s) in accounting. Keep it for the tenant ledger (set an end date instead).` };
   await prisma.lease.deleteMany({ where: { id: leaseId, unitId } });
   refresh();
   redirect(`/properties/${propertyId}`);

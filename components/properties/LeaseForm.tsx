@@ -24,6 +24,7 @@ export type LeaseDefaults = {
   camCapBaseYear?: number | null;
   repairCapAnnual?: number | string | null;
   percentageRent?: boolean;
+  securityDeposit?: number | string | null;
   criticalDates?: string;
   notes?: string | null;
 };
@@ -88,7 +89,10 @@ export default function LeaseForm({
 
       <fieldset className="rounded-md border border-gray-200 p-4">
         <legend className="px-1 text-sm font-medium text-gray-700">Base rent</legend>
-        <Field label="Base rent (USD per MONTH)" name="baseRent" type="number" step="0.01" min={0} required defaultValue={val(defaults.baseRent)} />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <Field label="Base rent (USD per MONTH)" name="baseRent" type="number" step="0.01" min={0} required defaultValue={val(defaults.baseRent)} />
+          <Field label="Security deposit (USD held)" name="securityDeposit" type="number" step="0.01" min={0} defaultValue={val(defaults.securityDeposit)} hint="Shown on the rent roll" />
+        </div>
       </fieldset>
 
       <fieldset className="rounded-md border border-gray-200 p-4">

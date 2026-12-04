@@ -90,6 +90,7 @@ export const leaseSchema = z
     camCapBaseYear: z.preprocess(blank, z.coerce.number({ invalid_type_error: "Enter a year" }).int().min(1990).max(2100).optional()),
     repairCapAnnual: optNum(0),
     percentageRent: z.preprocess((v) => v === "on" || v === "true", z.boolean()),
+    securityDeposit: optNum(0),
     criticalDates: z.preprocess(blank, z.string().max(5000).optional()),
     notes: optStr(5000),
   })

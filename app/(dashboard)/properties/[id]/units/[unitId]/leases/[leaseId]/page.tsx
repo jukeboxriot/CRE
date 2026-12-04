@@ -12,19 +12,24 @@ import { formatPhone } from "@/lib/sms/phone";
 import { addTenantContact, deleteTenantContact, setTenantContactOptIn } from "../../../../../contact-actions";
 import { ChargeBreakdown } from "@/components/properties/ChargeBreakdown";
 import { deleteLease } from "../../../../../actions";
+import { saveRecoveryTerms } from "@/app/(dashboard)/accounting/actions";
+import { RecoveryTermsForm } from "@/components/accounting/RecoveryTermsForm";
 
 const tone = { active: "green", upcoming: "blue", expired: "gray" } as const;
 
 export default async function LeaseDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string; unitId: string; leaseId: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const { id, unitId, leaseId } = await params;
+  const sp = await searchParams;
   const org = await getOrganization();
   const lease = await prisma.lease.findFirst({
     where: { id: leaseId, unitId, unit: { propertyId: id, property: { organizationId: org.id } } },
-    include: { unit: { include: { property: { include: { units: { select: { sqFt: true } } } } } }, contacts: { orderBy: { createdAt: "asc" } } },
+    include: { unit: { include: { property: { include: { units: { select: { sqFt: true } } } } } }, contacts: { orderBy: { createdAt: "asc" } }, recoveryTerms: true },
   });
   if (!lease) notFound();
   const { unit } = lease;
@@ -63,6 +68,7 @@ export default async function LeaseDetailPage({
         <Stat label="Gross / month" value={money(charges.grossMonthly)} sub={`${money(charges.grossMonthly * 12)} / year`} />
         <Stat label="Recoveries / month" value={money(charges.recoveriesMonthly)} sub={charges.capLossMonthly > 0 ? `Caps cost landlord ${money(charges.capLossMonthly)}/mo` : "No cap impact"} />
       </div>
+      {lease.securityDeposit != null && <p className="mt-3 text-sm text-gray-600">Security deposit held: <strong>{money(Number(lease.securityDeposit))}</strong> · <Link href={`/accounting/receivables?leaseId=${lease.id}`} className={linkCls}>Tenant ledger</Link></p>}
 
       <Card className="mt-6" data-testid="tenant-contacts">
         <h2 className="mb-1 text-lg font-semibold">Tenant contacts</h2>
@@ -113,6 +119,27 @@ export default async function LeaseDetailPage({
       <Card className="mt-6">
         <h2 className="mb-3 text-lg font-semibold">Monthly charge breakdown</h2>
         <ChargeBreakdown charges={charges} ctx={ctx} unitSqFt={sqFt} />
+      </Card>
+
+      <Card className="mt-6" data-testid="recovery-terms">
+        <h2 className="mb-1 text-lg font-semibold">Recovery terms (CAM reconciliation)</h2>
+        <p className="mb-4 text-sm text-gray-500">
+          How this lease trues up operating expenses at year end. Pro rata charges above are reconciled; fixed ones are not.
+          {sp.terms === "saved" && <span className="ml-2 font-medium text-green-700">Saved.</span>}
+        </p>
+        <RecoveryTermsForm
+          action={saveRecoveryTerms.bind(null, id, unitId, leaseId)}
+          d={
+            lease.recoveryTerms
+              ? {
+                  ...lease.recoveryTerms,
+                  grossUpPct: lease.recoveryTerms.grossUpPct?.toString() ?? null,
+                  adminFeePct: lease.recoveryTerms.adminFeePct?.toString() ?? null,
+                  capPct: lease.recoveryTerms.capPct?.toString() ?? null,
+                }
+              : undefined
+          }
+        />
       </Card>
 
       {(cds.length > 0 || lease.notes) && (
