@@ -50,6 +50,32 @@ Visual-first web platform for managing commercial real estate portfolios focused
    npm run dev
    ```
 
+## SMS texting
+
+Vendors and tenants are texted about work orders, and their replies are logged on the work order (or on the
+property when there's no work order). Tenants can text in maintenance requests, which become work orders.
+
+- **Vendors** (with a mobile number and "Text this vendor" opt-in) get a text when assigned and when status, schedule,
+  due date, priority or scope change. A note can also be texted to the vendor ("Also text this note").
+- **Tenants**: contacts on a lease (lease page → Tenant contacts) with SMS opt-in get status updates for their suite's
+  work orders. A contact who texts in a request gets updates on it too.
+- **Two-way**: every text is a `Message` in a `Conversation` (one per number per work order, or per property).
+  Threads show on the work order page, under Property → Messages, and in the `/messages` inbox, with reply boxes.
+- **Text-in requests**: an inbound text from a tenant contact's number opens a work order on their property/suite and
+  gets an acknowledgement. Replies within 72 h join the open work order's thread; start a text with `NEW` for another
+  issue. Unknown numbers go to **Messages → Unmatched** for triage (file under a property, create a work order, or
+  save as a tenant contact).
+- **Opt-out**: `STOP` (and UNSUBSCRIBE, CANCEL, END, QUIT…) blocks every text to that number until it texts `START`.
+  Phones are stored in E.164 (`+15125550142`).
+
+Drivers (`SMS_DRIVER`):
+- `mock` (default) sends nothing, saves every text, and enables the dev-only "Simulate an inbound text" form on
+  `/messages` and `POST /api/sms/simulate` (`{"from": "+15125550152", "body": "..."}`). Disabled in production.
+- `twilio` sends through Twilio's REST API. Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`
+  (or `TWILIO_MESSAGING_SERVICE_SID`) and `SMS_WEBHOOK_BASE_URL`, then point the number's "A message comes in" webhook
+  to `POST {SMS_WEBHOOK_BASE_URL}/api/sms/inbound`. Delivery receipts arrive at `/api/sms/status`. Both endpoints
+  require a valid `X-Twilio-Signature`.
+
 ## Project Structure
 ```
 app/                  # Next.js App Router
