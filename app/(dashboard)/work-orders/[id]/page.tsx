@@ -19,10 +19,15 @@ import ExistingPhotoPicker from "@/components/photos/ExistingPhotoPicker";
 import { loadPhotoViews } from "@/lib/photos/queries";
 import { Map as PinMap } from "@/components/maps/Map";
 import { OverdueBadge, PriorityBadge, StatusBadge } from "@/components/work-orders/badges";
-import { ActionButton, DeleteButton, Field, Form, SelectField, SubmitButton, TextAreaField } from "@/components/form";
+import { ActionButton, CheckboxField, DeleteButton, Field, Form, SelectField, SubmitButton, TextAreaField } from "@/components/form";
 import { Badge, Card, PageHeader, btnPrimary, linkCls } from "@/components/ui";
 import { acceptBid, addBid, addNote, changeStatus, deleteWorkOrder, rejectBid } from "../actions";
 import { cn } from "@/lib/utils";
+import Thread from "@/components/sms/Thread";
+import { loadConversations } from "@/lib/sms/queries";
+import { formatPhone, isE164 } from "@/lib/sms/phone";
+import { leaseState } from "@/lib/calc";
+import { archiveConversation, sendReply, startWorkOrderText } from "../../messages/actions";
 
 const fmtDateTime = (d: Date) =>
   `${d.toLocaleString("en-US", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} UTC`;
@@ -57,7 +62,8 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
       property: { select: { id: true, name: true, address: true, city: true, state: true } },
       unit: { select: { unitNumber: true, name: true } },
       hvacUnit: { select: { id: true, tag: true, subtype: true } },
-      vendor: { select: { id: true, name: true, phone: true, email: true } },
+      vendor: { select: { id: true, name: true, phone: true, email: true, smsOptIn: true } },
+      reportedBy: { select: { id: true, name: true, phone: true } },
       assignedTo: { select: { name: true, email: true } },
       createdBy: { select: { name: true, email: true } },
       bids: { orderBy: { createdAt: "asc" }, include: { vendor: { select: { name: true } } } },
@@ -84,6 +90,27 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
     ownedPhotos ? `${ownedPhotos} photo${ownedPhotos === 1 ? "" : "s"} uploaded to this work order will be deleted (unless another work order links ${ownedPhotos === 1 ? "it" : "them"})` : "",
     linkedPhotos ? `${linkedPhotos} linked photo${linkedPhotos === 1 ? " is" : "s are"} NOT deleted: ${linkedPhotos === 1 ? "it stays" : "they stay"} on the property, unit or checklist they came from` : "",
   ].filter(Boolean).join("; ");
+  // Text messages: this work order's threads, and who can be texted from here.
+  const [threads, leases] = await Promise.all([
+    loadConversations({ organizationId: org.id, workOrderId: id }),
+    prisma.lease.findMany({
+      where: { propertyId: wo.propertyId },
+      select: { startDate: true, endDate: true, tenantName: true, unitId: true, unit: { select: { unitNumber: true } }, contacts: { orderBy: { name: "asc" } } },
+    }),
+  ]);
+  const vendorTextable = !!wo.vendor && wo.vendor.smsOptIn && isE164(wo.vendor.phone);
+  const contactOptions = leases
+    .filter((l) => leaseState(l) === "active")
+    .sort((a, b) => Number(b.unitId === wo.unitId) - Number(a.unitId === wo.unitId))
+    .flatMap((l) =>
+      l.contacts
+        .filter((c) => isE164(c.phone) && (c.smsOptIn || c.id === wo.reportedByContactId))
+        .map((c) => ({ value: `contact:${c.id}`, label: `${c.name} · ${l.tenantName} (Suite ${l.unit.unitNumber}) · ${formatPhone(c.phone)}` })),
+    );
+  const recipientOptions = [
+    ...(vendorTextable ? [{ value: `vendor:${wo.vendor!.id}`, label: `${wo.vendor!.name} (vendor) · ${formatPhone(wo.vendor!.phone)}` }] : []),
+    ...contactOptions,
+  ];
   const overdue = isOverdue(wo);
   const open = isOpenStatus(wo.status);
   const enteredAt = new Map<WoStatus, Date>();
@@ -106,6 +133,9 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
               <Link href={`/properties/${wo.property.id}`} className={linkCls}>{wo.property.name}</Link>
               {wo.unit && <span className="text-gray-500"> · Suite {wo.unit.unitNumber}{wo.unit.name ? ` (${wo.unit.name})` : ""}</span>}
             </span>
+            {wo.source === "sms" && (
+              <span data-testid="wo-texted-in"><Badge tone="blue">Texted in{wo.reportedBy ? ` by ${wo.reportedBy.name}` : ""}</Badge></span>
+            )}
             {wo.hvacUnit && (
               <Link href={`/properties/${wo.property.id}/hvac/${wo.hvacUnit.id}`} className={linkCls} data-testid="wo-hvac-link">HVAC unit {wo.hvacUnit.tag}</Link>
             )}
@@ -166,7 +196,8 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
               {wo.vendor ? (
                 <>
                   <div>{wo.vendor.name}</div>
-                  <div className="text-xs text-gray-500">{[wo.vendor.phone, wo.vendor.email].filter(Boolean).join(" · ")}</div>
+                  <div className="text-xs text-gray-500">{[formatPhone(wo.vendor.phone), wo.vendor.email].filter(Boolean).join(" · ")}</div>
+                  <div className="text-xs text-gray-500">{vendorTextable ? "Gets texts about this work order" : "Texts off (no mobile number or no SMS opt-in)"}</div>
                 </>
               ) : "Unassigned"}
             </Detail>
@@ -291,11 +322,39 @@ export default async function WorkOrderDetailPage({ params }: { params: Promise<
         )}
       </Card>
 
+      {/* Text messages */}
+      <Card className="mt-6">
+        <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-lg font-semibold">Text messages</h2>
+          <Link href={`/properties/${wo.property.id}/messages`} className={cn(linkCls, "text-sm")}>All texts for {wo.property.name}</Link>
+        </div>
+        <p className="mb-4 text-sm text-gray-500">
+          The vendor is texted when assigned and when status, schedule or scope changes; tenant contacts who opted in get status updates. Replies land here.
+        </p>
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2" data-testid="wo-texts">
+          {threads.length === 0 && <p className="text-sm text-gray-500">No texts yet.</p>}
+          {threads.map((c) => (
+            <Thread key={c.id} c={c} reply={sendReply.bind(null, c.id)} archive={archiveConversation.bind(null, c.id, !c.archivedAt)} showContext={false} />
+          ))}
+        </div>
+        {recipientOptions.length > 0 ? (
+          <Form action={startWorkOrderText.bind(null, id)} className="mt-4 max-w-3xl border-t border-gray-100 pt-4">
+            <h3 className="text-sm font-semibold text-gray-700">New text</h3>
+            <SelectField label="To" name="recipient" required placeholder="Choose who to text…" options={recipientOptions} />
+            <TextAreaField label="Message" name="body" rows={2} mono={false} />
+            <div><SubmitButton pendingText="Sending…">Send text</SubmitButton></div>
+          </Form>
+        ) : (
+          <p className="mt-4 text-sm text-gray-500">Nobody on this work order can be texted yet: give the vendor a mobile number with SMS opt-in, or add opted-in tenant contacts on the lease.</p>
+        )}
+      </Card>
+
       {/* Activity */}
       <Card className="mt-6">
         <h2 className="mb-4 text-lg font-semibold">Activity</h2>
         <Form action={addNote.bind(null, id)} className="mb-6 max-w-2xl">
           <TextAreaField label="Add a note" name="message" rows={2} mono={false} />
+          {vendorTextable && <CheckboxField label={`Also text this note to ${wo.vendor!.name}`} name="textVendor" />}
           <div><SubmitButton pendingText="Adding…">Add note</SubmitButton></div>
         </Form>
         <ul className="divide-y divide-gray-100 text-sm" data-testid="activity">

@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("rounded-lg bg-white p-6 shadow", className)}>{children}</div>;
+export function Card({ children, className, "data-testid": testId }: { children: ReactNode; className?: string; "data-testid"?: string }) {
+  return <div className={cn("rounded-lg bg-white p-6 shadow", className)} data-testid={testId}>{children}</div>;
 }
 
 export function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {

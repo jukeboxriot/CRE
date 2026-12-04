@@ -11,6 +11,7 @@ import { STATUS_LABEL, TRANSITIONS, type WoStatus } from "@/lib/work-orders";
 import { getStorage } from "@/lib/storage";
 import { cleanupWorkOrderPhotos, linkItemPhotosToWorkOrder } from "@/lib/photos/ownership";
 import type { FormState } from "@/components/form";
+import { notifyWorkOrder, snapshotOf } from "@/lib/sms/notify";
 
 function raw(fd: FormData): Record<string, string> {
   const out: Record<string, string> = {};
@@ -73,6 +74,7 @@ export async function createWorkOrder(_prev: FormState, fd: FormData): Promise<F
   });
   const itemId = raw(fd).checklistItemId;
   if (itemId) await linkChecklistItem(wo.id, itemId, org.id, user.id);
+  await notifyWorkOrder(wo.id, null, { userId: user.id });
   refresh();
   redirect(`/work-orders/${wo.id}`);
 }
@@ -145,6 +147,7 @@ export async function updateWorkOrder(id: string, _prev: FormState, fd: FormData
   await prisma.workOrderEvent.create({
     data: { workOrderId: id, type: "UPDATED", message: "Details edited", createdById: user.id },
   });
+  await notifyWorkOrder(id, snapshotOf(existing), { userId: user.id });
   refresh();
   redirect(`/work-orders/${id}`);
 }
@@ -184,17 +187,21 @@ export async function changeStatus(id: string, to: WoStatus, _prev: FormState, _
       },
     }),
   ]);
+  await notifyWorkOrder(id, snapshotOf(wo), { userId: user.id });
   refresh();
   return undefined;
 }
 
 // ------------------------------------------------------------------------- notes
 export async function addNote(id: string, _prev: FormState, fd: FormData): Promise<FormState> {
-  if (!(await ownedWorkOrder(id))) return { error: "Work order not found." };
+  const wo = await ownedWorkOrder(id);
+  if (!wo) return { error: "Work order not found." };
   const p = parse(noteSchema, fd);
   if ("state" in p) return p.state;
   const user = await getCurrentUser();
   await prisma.workOrderEvent.create({ data: { workOrderId: id, type: "NOTE", message: p.data.message, createdById: user.id } });
+  // Notes are internal unless the manager ticks "Also text the vendor".
+  if (raw(fd).textVendor === "on") await notifyWorkOrder(id, snapshotOf(wo), { userId: user.id, note: p.data.message, noteToVendor: true });
   refresh();
   return undefined;
 }
@@ -283,6 +290,7 @@ export async function acceptBid(workOrderId: string, bidId: string, _prev: FormS
         ]
       : []),
   ]);
+  await notifyWorkOrder(workOrderId, snapshotOf(wo), { userId: user.id });
   refresh();
   return undefined;
 }
