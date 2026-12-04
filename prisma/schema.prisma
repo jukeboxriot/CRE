@@ -105,6 +105,9 @@ model Organization {
   hvacUnits          HvacUnit[]
   checklists         Checklist[]
   checklistTemplates ChecklistTemplate[]
+  conversations      Conversation[]
+  messages           Message[]
+  smsOptOuts         SmsOptOut[]
 }
 
 model User {
@@ -120,6 +123,7 @@ model User {
   workOrdersAssigned  WorkOrder[]      @relation("WorkOrderAssignee")
   workOrderEvents     WorkOrderEvent[]
   photosUploaded      Photo[]
+  messagesSent        Message[]
   checklistsStarted   Checklist[]      @relation("ChecklistStarter")
   checklistsCompleted Checklist[]      @relation("ChecklistCompleter")
 }
@@ -146,15 +150,17 @@ model Property {
   createdAt       DateTime                              @default(now())
   updatedAt       DateTime                              @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  units        Unit[]
-  assets       Asset[]
-  hvacUnits    HvacUnit[]
-  photos       Photo[]
-  checklists   Checklist[]
-  workOrders   WorkOrder[]
-  floorPlans   FloorPlan[]
-  leases       Lease[]
+  organization  Organization   @relation(fields: [organizationId], references: [id])
+  units         Unit[]
+  assets        Asset[]
+  hvacUnits     HvacUnit[]
+  photos        Photo[]
+  checklists    Checklist[]
+  workOrders    WorkOrder[]
+  floorPlans    FloorPlan[]
+  leases        Lease[]
+  conversations Conversation[]
+  messages      Message[]
 }
 
 model Unit {
@@ -166,13 +172,14 @@ model Unit {
   unitType   String? // restaurant, retail, storage
   createdAt  DateTime @default(now())
 
-  property   Property    @relation(fields: [propertyId], references: [id])
-  leases     Lease[]
-  floorPlans FloorPlan[]
-  photos     Photo[]
-  hvacUnits  HvacUnit[]
-  checklists Checklist[]
-  workOrders WorkOrder[]
+  property      Property       @relation(fields: [propertyId], references: [id])
+  leases        Lease[]
+  floorPlans    FloorPlan[]
+  photos        Photo[]
+  hvacUnits     HvacUnit[]
+  checklists    Checklist[]
+  workOrders    WorkOrder[]
+  conversations Conversation[]
 }
 
 // ==================== LEASES (NNN-FOCUSED) ====================
@@ -208,8 +215,9 @@ model Lease {
   notes                 String?
   createdAt             DateTime     @default(now())
 
-  unit     Unit     @relation(fields: [unitId], references: [id])
-  property Property @relation(fields: [propertyId], references: [id])
+  unit     Unit            @relation(fields: [unitId], references: [id])
+  property Property        @relation(fields: [propertyId], references: [id])
+  contacts TenantContact[]
 }
 
 // ==================== ASSETS (incl. Rooftop HVAC) ====================
@@ -296,6 +304,8 @@ model WorkOrder {
   assignedToId           String?
   vendorId               String?
   hvacUnitId             String? // optional: the equipment this work order is about
+  source                 String? // null = entered in the app; "sms" = a tenant texted it in
+  reportedByContactId    String? // the tenant contact who reported it (texted-in requests)
   createdAt              DateTime                              @default(now())
   updatedAt              DateTime                              @updatedAt
 
@@ -312,6 +322,9 @@ model WorkOrder {
   events         WorkOrderEvent[]
   checklists     Checklist[] // runs attached to this work order
   checklistItems ChecklistItem[]  @relation("ChecklistItemWorkOrder") // items it was spawned from
+  reportedBy     TenantContact?   @relation("WorkOrderReporter", fields: [reportedByContactId], references: [id], onDelete: SetNull)
+  conversations  Conversation[]
+  messages       Message[]
 }
 
 // Activity log: status changes (with timestamps), notes, bid actions.
@@ -352,15 +365,18 @@ model Vendor {
   name           String
   contactName    String?
   email          String?
-  phone          String?
+  phone          String? // E.164, e.g. +15125550142
+  smsOptIn       Boolean   @default(false) // consented to work order texts
   specialties    String[] // e.g. ["HVAC", "Plumbing", "Kitchen Equipment"]
   rating         Decimal?
   coiExpiry      DateTime?
   createdAt      DateTime  @default(now())
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  workOrders   WorkOrder[]
-  bids         Bid[]
+  organization  Organization   @relation(fields: [organizationId], references: [id])
+  workOrders    WorkOrder[]
+  bids          Bid[]
+  conversations Conversation[]
+  messages      Message[]
 }
 
 // ==================== CHECKLISTS ====================
@@ -594,4 +610,117 @@ model HvacUnitPhoto {
 
   @@unique([hvacUnitId, photoId])
   @@index([photoId])
+}
+
+// ==================== SMS / TEXT MESSAGING ====================
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageStatus {
+  QUEUED // created, not yet handed to the provider
+  SENT // accepted by the provider (mock driver stops here)
+  DELIVERED // provider status callback: delivered to the handset
+  UNDELIVERED
+  FAILED
+  RECEIVED // inbound
+}
+
+/// A person at a tenant (lease) who can be texted. Phone is E.164.
+model TenantContact {
+  id        String   @id @default(uuid())
+  leaseId   String
+  name      String
+  role      String? // "Store manager", "Owner", ...
+  phone     String? // E.164
+  email     String?
+  smsOptIn  Boolean  @default(false) // consented to work order texts
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lease              Lease          @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+  conversations      Conversation[]
+  messages           Message[]
+  workOrdersReported WorkOrder[]    @relation("WorkOrderReporter")
+
+  @@index([leaseId])
+  @@index([phone])
+}
+
+/// Numbers that texted STOP. Nothing is sent to them until they text START. Applies to every contact with that number.
+model SmsOptOut {
+  id             String   @id @default(uuid())
+  organizationId String
+  phone          String // E.164
+  keyword        String? // the word they texted, e.g. STOP
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, phone])
+}
+
+/// One text thread with one phone number, about one work order (workOrderId set) or about a property in general
+/// (workOrderId null). Unknown numbers get a thread with no property / tenant / vendor: that is the unmatched inbox.
+model Conversation {
+  id              String    @id @default(uuid())
+  organizationId  String
+  phone           String // the other party, E.164
+  workOrderId     String?
+  propertyId      String?
+  unitId          String?
+  tenantContactId String?
+  vendorId        String?
+  lastMessageAt   DateTime  @default(now())
+  archivedAt      DateTime? // triaged / dismissed from the inbox
+  createdAt       DateTime  @default(now())
+
+  organization  Organization   @relation(fields: [organizationId], references: [id])
+  workOrder     WorkOrder?     @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  property      Property?      @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  unit          Unit?          @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  tenantContact TenantContact? @relation(fields: [tenantContactId], references: [id], onDelete: SetNull)
+  vendor        Vendor?        @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  messages      Message[]
+
+  @@index([organizationId, lastMessageAt])
+  @@index([organizationId, phone])
+  @@index([workOrderId])
+  @@index([propertyId])
+}
+
+model Message {
+  id              String           @id @default(uuid())
+  organizationId  String
+  conversationId  String
+  direction       MessageDirection
+  status          MessageStatus    @default(QUEUED)
+  body            String
+  fromNumber      String // E.164
+  toNumber        String // E.164
+  kind            String? // vendor_assigned, vendor_update, tenant_status, request_ack, reply, inbound, keyword, ...
+  provider        String? // mock | twilio
+  providerSid     String?          @unique // Twilio MessageSid
+  errorCode       String?
+  errorMessage    String?
+  workOrderId     String?
+  propertyId      String?
+  tenantContactId String?
+  vendorId        String?
+  sentById        String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  organization  Organization   @relation(fields: [organizationId], references: [id])
+  conversation  Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  workOrder     WorkOrder?     @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  property      Property?      @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  tenantContact TenantContact? @relation(fields: [tenantContactId], references: [id], onDelete: SetNull)
+  vendor        Vendor?        @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  sentBy        User?          @relation(fields: [sentById], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt])
+  @@index([workOrderId])
+  @@index([propertyId])
 }
