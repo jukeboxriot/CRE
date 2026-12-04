@@ -18,7 +18,8 @@ export const sumMonths = (m: Cents[], fromM0: number, toM0: number) => m.slice(f
 export function copyLines(lines: BudgetLineIn[], increasePct: number | string = 0): BudgetLineIn[] {
   const f = pctRatio(increasePct);
   const factor = { num: f.num + f.den, den: f.den };
-  return lines.map((l) => ({ ...l, monthlyCents: l.monthlyCents.map((c) => mulCents(c, factor)) }));
+  // Only the line fields: rows loaded from the DB also carry id/budgetId/order, which must not be copied.
+  return lines.map((l) => ({ category: l.category, description: l.description, recoverable: l.recoverable, monthlyCents: l.monthlyCents.map((c) => mulCents(c, factor)) }));
 }
 
 /** Spread an annual amount evenly over 12 months (exact: the months add back to the annual). */
