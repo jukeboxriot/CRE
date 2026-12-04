@@ -8,7 +8,7 @@
  * ADMIN_FEE is budgeted like any CAM line (so estimates include it), but in a reconciliation the admin fee is
  * computed from each lease's admin fee %, so ADMIN_FEE *expenses* never enter the recoverable pool.
  */
-import type { ChargeKey } from "@/lib/charges";
+import type { ChargeKey } from "../charges";
 
 export const GL_CATEGORIES = [
   "LANDSCAPING",

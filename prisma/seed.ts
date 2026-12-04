@@ -3,6 +3,7 @@ import { seedWorkOrders } from "./seed-work-orders";
 import { seedChecklists } from "./seed-checklists";
 import { seedHvac } from "./seed-hvac";
 import { seedSms } from "./seed-sms";
+import { seedAccounting } from "./seed-accounting";
 
 const prisma = new PrismaClient();
 
@@ -274,6 +275,7 @@ async function seedPortfolio() {
   await seedChecklists(prisma, org.id);
   await seedHvac(prisma, org.id);
   await seedSms(prisma, org.id);
+  await seedAccounting(prisma, org.id);
 }
 
 async function main() {

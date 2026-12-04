@@ -25,7 +25,7 @@
  *     never below zero.
  *  7. Balance = amount owed - estimates billed for the reconciled pools. Positive = tenant owes; negative = credit.
  */
-import type { ChargeKey, Method } from "@/lib/charges";
+import type { ChargeKey, Method } from "../charges";
 import { CATEGORY, GL_CATEGORIES, type GlCategory } from "./categories";
 import {
   ONE,

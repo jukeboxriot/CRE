@@ -4,7 +4,7 @@
  * property's budget for that year when one exists (recoverable budget lines summed by pool), else the property's
  * budget fields. Due date = the 1st.
  */
-import { computeLeaseCharges, propertyContext, type ChargeKey, type LeaseChargeInput } from "@/lib/charges";
+import { computeLeaseCharges, propertyContext, type ChargeKey, type LeaseChargeInput } from "../charges";
 import { inForce } from "./rent-roll";
 import { toCents, type Cents } from "./money";
 
