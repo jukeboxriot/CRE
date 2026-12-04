@@ -80,7 +80,7 @@ function budget2026(p: { budgetCam: unknown; budgetInsurance: unknown; budgetTax
     line("REPAIRS_MAINTENANCE", c(p.budgetRepairs)),
     line("INSURANCE", c(p.budgetInsurance)),
     line("REAL_ESTATE_TAXES", c(p.budgetTaxes)),
-    line("NON_RECOVERABLE", Math.round(total * 0.03 / 1200) * 100, false),
+    line("NON_RECOVERABLE", Math.round((total * 0.03) / 1200) * 1200, false),
   ];
 }
 

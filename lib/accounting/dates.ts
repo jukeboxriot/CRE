@@ -49,3 +49,8 @@ export function coveredDays(intervals: Interval[], from: Date, to: Date): number
 }
 
 export const daysInYearCovered = (intervals: Interval[], year: number) => coveredDays(intervals, yearStart(year), yearEnd(year));
+
+/** Today's date in the project time zone (America/Toronto) as YYYY-MM-DD. */
+export const todayIso = (tz = "America/Toronto", now = new Date()) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+export const todayUtcMidnight = () => new Date(`${todayIso()}T00:00:00Z`);
