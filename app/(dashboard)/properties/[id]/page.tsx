@@ -19,6 +19,8 @@ import { loadHvacRows } from "@/lib/hvac-queries";
 import PhotoSection from "@/components/photos/PhotoSection";
 import { OpenWorkOrdersTable } from "@/components/work-orders/OpenWorkOrdersTable";
 import { deleteLease, deleteProperty, deleteUnit } from "../actions";
+import { loadConversations, counterparty } from "@/lib/sms/queries";
+import { fmtMessageTime } from "@/lib/sms/templates";
 
 const leaseTone = { active: "green", upcoming: "blue", expired: "gray" } as const;
 
@@ -39,6 +41,8 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
       include: { vendor: { select: { name: true } } },
     }),
   );
+  const recentTexts = await loadConversations({ organizationId: org.id, propertyId: id, archivedAt: null }, 4);
+  const textCount = await prisma.conversation.count({ where: { organizationId: org.id, propertyId: id } });
   const s = summarizeProperty(property);
   const ctx = s.recovery.ctx;
   const now = new Date();
@@ -129,6 +133,36 @@ export default async function PropertyDetailPage({ params }: { params: Promise<{
               ))}
             </tbody>
           </table>
+        )}
+      </Card>
+
+      <Card className="mt-6" data-testid="property-texts">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Text messages</h2>
+            <p className="text-sm text-gray-500">{textCount} conversation{textCount === 1 ? "" : "s"} with tenants and vendors</p>
+          </div>
+          <Link href={`/properties/${id}/messages`} className={btnSecondary}>Open messages</Link>
+        </div>
+        {recentTexts.length === 0 ? (
+          <p className="text-sm text-gray-500">No texts yet.</p>
+        ) : (
+          <ul className="divide-y divide-gray-100 text-sm">
+            {recentTexts.map((c) => {
+              const last = c.messages[c.messages.length - 1];
+              const who = counterparty(c);
+              return (
+                <li key={c.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+                  <Link href={`/properties/${id}/messages?c=${c.id}`} className="min-w-0 flex-1 truncate">
+                    <span className="font-medium text-gray-900">{who.name}</span>
+                    <span className="text-gray-500">{c.workOrder ? ` · ${c.workOrder.title}` : ""}</span>
+                    <span className="ml-2 text-gray-600">{last ? `${last.direction === "OUTBOUND" ? "You: " : ""}${last.body}` : ""}</span>
+                  </Link>
+                  <span className="whitespace-nowrap text-xs text-gray-500">{last ? fmtMessageTime(last.createdAt) : ""}</span>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </Card>
 

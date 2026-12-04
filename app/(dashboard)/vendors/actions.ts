@@ -47,6 +47,7 @@ export async function updateVendor(id: string, _prev: FormState, fd: FormData): 
       contactName: rest.contactName ?? null,
       email: rest.email ?? null,
       phone: rest.phone ?? null,
+      smsOptIn: rest.smsOptIn,
       coiExpiry: rest.coiExpiry ?? null,
     },
   });

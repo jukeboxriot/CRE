@@ -11,6 +11,7 @@ const nav = [
   { href: "/floor-plans", label: "Floor Plans" },
   { href: "/checklists", label: "Checklists" },
   { href: "/hvac", label: "HVAC" },
+  { href: "/messages", label: "Messages" },
 ];
 
 export default function DashboardLayout({

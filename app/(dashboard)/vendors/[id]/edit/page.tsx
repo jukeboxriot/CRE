@@ -1,3 +1,4 @@
+import { formatPhone } from "@/lib/sms/phone";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getOrganization } from "@/lib/org";
@@ -23,7 +24,8 @@ export default async function EditVendorPage({ params }: { params: Promise<{ id:
           trades: vendor.specialties.join(", "),
           contactName: vendor.contactName,
           email: vendor.email,
-          phone: vendor.phone,
+          phone: formatPhone(vendor.phone),
+          smsOptIn: vendor.smsOptIn,
           coiExpiry: dateInput(vendor.coiExpiry),
         }}
       />

@@ -1,3 +1,4 @@
+import { formatPhone } from "@/lib/sms/phone";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { getOrganization } from "@/lib/org";
@@ -54,7 +55,7 @@ export default async function VendorsPage() {
                     </td>
                     <td className="px-4 py-3 text-gray-600">
                       {v.contactName && <div>{v.contactName}</div>}
-                      {v.phone && <div>{v.phone}</div>}
+                      {v.phone && <div>{formatPhone(v.phone)} {v.smsOptIn && <Badge tone="green">SMS</Badge>}</div>}
                       {v.email && <div>{v.email}</div>}
                       {!v.contactName && !v.phone && !v.email && "—"}
                     </td>
