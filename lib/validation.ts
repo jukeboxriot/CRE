@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { parseCriticalDates } from "@/lib/critical-dates";
 import { CHECKLIST_TYPES, ITEM_TYPES } from "@/lib/checklists";
+import { normalizePhone } from "@/lib/sms/phone";
 import { HEAT_TYPES, HVAC_CLASSES, HVAC_STATUSES, HVAC_SUBTYPES, isValidPair, SUBTYPES_BY_CLASS, SUBTYPE_LABEL, CLASS_LABEL, type HvacClass } from "@/lib/hvac";
 
 export const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
@@ -157,6 +158,21 @@ export const bidSchema = z.object({
 
 export const noteSchema = z.object({ message: reqStr("Note", 2000) });
 
+/** Optional phone, stored as E.164. */
+export const optPhone = z.preprocess(
+  blank,
+  z
+    .string()
+    .trim()
+    .max(50)
+    .optional()
+    .superRefine((v, ctx) => {
+      if (v !== undefined && !normalizePhone(v)) ctx.addIssue({ code: "custom", message: "Enter a valid phone number, e.g. (512) 555-0142 or +44 20 7946 0958" });
+    })
+    .transform((v) => (v === undefined ? undefined : normalizePhone(v)!)),
+);
+const checkbox = z.preprocess((v) => v === "on" || v === "true", z.boolean());
+
 export const vendorSchema = z.object({
   name: reqStr("Name"),
   trades: z.preprocess(
@@ -168,9 +184,26 @@ export const vendorSchema = z.object({
   ),
   contactName: optStr(200),
   email: z.preprocess(blank, z.string().trim().email("Enter a valid email").max(200).optional()),
-  phone: optStr(50),
+  phone: optPhone,
+  smsOptIn: checkbox,
   coiExpiry: z.preprocess(blank, isoDate.optional()),
+}).superRefine((v, ctx) => {
+  if (v.smsOptIn && !v.phone) ctx.addIssue({ code: "custom", path: ["phone"], message: "Add a mobile number to send texts" });
 });
+
+export const tenantContactSchema = z
+  .object({
+    name: reqStr("Name"),
+    role: optStr(100),
+    phone: optPhone,
+    email: z.preprocess(blank, z.string().trim().email("Enter a valid email").max(200).optional()),
+    smsOptIn: checkbox,
+  })
+  .superRefine((v, ctx) => {
+    if (v.smsOptIn && !v.phone) ctx.addIssue({ code: "custom", path: ["phone"], message: "Add a mobile number to send texts" });
+  });
+
+export const smsBodySchema = z.object({ body: reqStr("Message", 1500) });
 
 export type WorkOrderInput = z.infer<typeof workOrderSchema>;
 
